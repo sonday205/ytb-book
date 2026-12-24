@@ -1,40 +1,42 @@
-# `ytb-book` (v3) — Vietnamese Animated Book Storytelling & Analysis Studio Skill
+# `ytb-book` (v4) — Multi-Genre Vietnamese Animated Book Storytelling & Analysis Studio Skill
 
-Skill chuẩn hóa quy trình sản xuất phim hoạt hình kể chuyện & phân tích sách tiếng Việt **1080p @ 30fps** (từ hook 30s đến phim dài linh hoạt **15–45 phút**) cho Antigravity / Gemini CLI.
+Skill chuẩn hóa quy trình sản xuất phim hoạt hình kể chuyện & phân tích sách tiếng Việt **1080p @ 30fps** (từ hook 30s đến phim dài linh hoạt **15–45 phút**) cho **mọi thể loại sách**.
 
-## Tính năng cốt lõi (v3)
-- **Tự động phân loại 2 chế độ:**
-  - **`STORY` (90/10):** Tiểu thuyết, văn học kinh điển, sử thi, khoa học viễn tưởng (*Những Người Khốn Khổ, Don Quixote, Xứ Cát / Dune...*) — 90% kể trọn mạch truyện liền mạch + 10% lắng đọng cảm xúc.
-  - **`ANALYSIS` (70/30):** Sách kỹ năng, tài chính, tâm lý, triết học (*Atomic Habits, Cha Giàu Cha Nghèo...*) — 70% giải mã tư duy/mô hình + 30% câu chuyện minh họa.
-- **Giọng đọc mặc định `Xuân Vĩnh` (VieNeu-TTS v3 Turbo)** kèm xuất tự động `mouth_open_30fps` mượt (không giật cằm).
-- **Nhạc nền tinh tế theo từng Hồi lớn (`scripts/ytb_book_cli.py`):**
-  - Mức nền nhẹ mặc định (`bgm_gain=0.16`, sidechain `duck_db=-14.5 dB`, low-pass speech pocket) bảo đảm giọng đọc luôn rõ nét ở `-14 LUFS`.
-  - Hỗ trợ nạp track nhạc riêng từng Hồi (`music_track` + `music_offset` nối mạch) hoặc 10 chủ đề cổ điển đa tiết tấu có `variation`.
-- **Dàn nhân vật chính & nhân vật phụ HTML5 Canvas (`scripts/literary_cast.js`):**
-  - 14 vai diễn chính + 8 mẫu nhân vật phụ tái sử dụng (`student_rebel`, `soldier_guard`, `factory_worker`, `townsperson_man/woman`, `court_judge`, `tavern_patron`) cùng hàm `drawSupportingEnsemble` cho cảnh đông người (cấm bóng "chai bowling").
-  - Thẻ giới thiệu nhân vật chính (`drawCharacterIntroCard`) ở lần xuất hiện đầu tiên.
-- **Định mức bối cảnh độc lập (12–18 bối cảnh/phim dài):** Tạo bộ tranh nền AI đồng nhất phong cách hoặc dựng đủ 5 lớp Canvas có đổ bóng thật — cấm dán khối phẳng đè lên nền cũ.
-- **An toàn RAM cho máy desktop:** Render tuần tự/1–2 worker (`nice -n 15`) và ghép lossless concat `<50 MB RAM` (`--xfade 0`) hoặc chunked 3-clip `--threads 4`.
+## Nguyên tắc v4: mỗi cuốn sách là một dự án độc lập
+- Skill **không đi kèm dàn nhân vật, mascot hay helper riêng của bất kỳ cuốn sách nào**. Skill chỉ chứa engine chung (`actor_engine.js`, `scene_kit.js`, `literary_cast.js`), 16 archetype chung, schema/mẫu và CLI.
+- Tạo dự án mới bằng `ytb_book_cli.py init --slug <ten_sach>`. Lệnh này tạo thư mục dự án chứa:
+  - bản sao engine (đóng băng theo dự án, update skill không làm hỏng dự án cũ),
+  - `cast.json` **rỗng** để thiết kế dàn nhân vật mới cho riêng cuốn sách,
+  - `project_kit.js` (stub) cho mascot/host, bìa sách 3D, sơ đồ, world helper riêng của dự án.
+
+## Có gì mới ở v4
+- **Nhân vật data-driven:** `actor_engine.js` + `cast.json` (`extends` từ 16 archetype), 13 kiểu trang phục.
+- **17 `POSE_PRESETS`** (hết lỗi "tay zombie") + **7 `LIGHTING_PRESETS`** (màu môi trường, rim light, bóng tiếp xúc 2 lớp).
+- **`scene_kit.js`:** camera 3 cỡ cảnh (wide/medium/closeup), hạt khí quyển (embers/smoke/rain/dust/snow), vignette.
+- **CLI:** `init` (scaffold dự án), `tts --glossary` (pronunciation_map), `mix --sfx-dir` (Foley thật + ambience), `qa` (phiên âm, khớp lời–cảnh kể cả `stage_cue`, góc tay, dàn hàng ngang, camera, ánh sáng, vai chưa khai báo trong cast), `assemble`.
+- Engine cảnh báo `console.warn` khi gặp vai chưa đăng ký hoặc `extends` sai, thay vì lặng lẽ thay bằng `scholar_host`.
 
 ## Cấu trúc thư mục
 ```text
 ytb-book/
-├── SKILL.md                     # Quy chuẩn & workflow 5 bước chính
+├── SKILL.md
+├── README.md
 ├── references/
-│   ├── script-craft.md          # Kịch bản 2 chế độ, Phiếu Duyệt 60 Giây, kiểm duyệt 2 vòng
-│   ├── director-rules.md        # Luật đạo diễn, định mức bối cảnh, âm nhạc, ensemble, Visual QA
-│   └── brand-mascot.md          # Quy chuẩn nhân vật chính, nhân vật phụ & Thẻ Giới Thiệu
+│   ├── script-craft.md       # Kịch bản 2 chế độ, Phiếu Duyệt 60s, pronunciation_map & stage_cue, blacklist văn AI
+│   ├── director-rules.md     # 3 cỡ cảnh, pose, ánh sáng, nhạc theo Hồi, render chống OOM, cổng QA, cô lập dự án
+│   └── character-system.md   # actor_engine.js, cast.json, 16 archetype, 17 pose, 7 lighting, project_kit.js
+├── templates/
+│   ├── cast.schema.json
+│   ├── cast.example.json     # Mẫu định dạng (placeholder chung, không phải nhân vật có sẵn)
+│   ├── script.example.json
+│   └── cues.example.json
 └── scripts/
-    ├── ytb_book_cli.py          # CLI: tts (Xuân Vĩnh + 30fps lip-sync), mix (-14 LUFS), assemble (lossless/low-RAM)
-    ├── literary_cast.js         # Engine nhân vật HTML5 Canvas + drawSupportingEnsemble + drawCharacterIntroCard
-    └── mascot.js                # Legacy reference (đã thay thế bằng literary_cast.js)
+    ├── actor_engine.js
+    ├── literary_cast.js      # Wrapper re-export actor_engine.js
+    ├── scene_kit.js
+    └── ytb_book_cli.py       # init · tts · mix · qa · assemble
 ```
 
-## Cài đặt & Cập nhật
-```bash
-# Cài đặt vào thư mục skill local
-git clone https://github.com/sonday205/ytb-book.git ~/.gemini/config/skills/ytb-book
-
-# Kéo bản cập nhật mới nhất sau này
-cd ~/.gemini/config/skills/ytb-book && git pull origin main
-```
+## Lưu ý tương thích
+- Các dự án cũ (v3) dùng bản sao `literary_cast.js` / `mascot.js` riêng nên vẫn chạy bình thường.
+- Nếu muốn chuyển một cảnh v3 sang engine v4: chép engine vào dự án (`init --force`), khai báo các vai cũ trong `cast.json`, gọi `registerCast(...)`, đổi `frontArm/backArm` thô sang `pose`, thêm `lighting`.

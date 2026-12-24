@@ -1,0 +1,30 @@
+{
+  "voice": "Xuân Vĩnh",
+  "lead_silence": 0.50,
+  "pronunciation_map": {
+    "Jean Valjean": "Giăng Van-giăng",
+    "Marius": "Ma-ri-uýt",
+    "Gavroche": "Ga-vờ-rốt",
+    "Paris": "Pa-ri"
+  },
+  "segments": [
+    {
+      "key": "s1",
+      "text": "Đêm mùng năm tháng sáu năm một nghìn tám trăm ba mươi hai… cả con phố cổ Paris bừng sáng trong ánh đuốc trước chiến lũy đá cao ngất.",
+      "gap_after": 0.45,
+      "stage_cue": { "shot": "wide", "lighting": "night_torch", "atmosphere": "embers" }
+    },
+    {
+      "key": "s2",
+      "text": "Giữa những chàng sinh viên trẻ tuổi siết chặt tay súng, cậu bé lang thang Gavroche vẫn cười vang đầy kiêu hãnh.",
+      "gap_after": 0.45,
+      "stage_cue": { "shot": "medium", "poses": { "marius": "hold_rifle_ready", "gavroche": "cheer_raise" }, "moods": { "gavroche": "joy" } }
+    },
+    {
+      "key": "s3",
+      "text": "Khi bình minh xám lạnh ló rạng phía chân trời, hàng quân chính phủ bắt đầu tiến sát — còn bên này chiến lũy, Jean Valjean và Marius đứng kề vai lần cuối.",
+      "gap_after": 0.50,
+      "stage_cue": { "shot": "closeup", "lighting": "cold_dawn", "poses": { "soldier_guard": "hold_rifle_aim" }, "walkAmp": { "soldier_guard": 0.7 } }
+    }
+  ]
+}

@@ -1,27 +1,73 @@
 #!/usr/bin/env python3
 """
-ytb-book v2 CLI — Unified Audio-First Production Pipeline for Vietnamese European Literature Videos.
+ytb-book v4 CLI — Unified Audio-First & Automated QA Pipeline for Vietnamese Animated Book Videos.
 
 Subcommands:
-  tts       Synthesize chapter narration with VieNeu-TTS v3 Turbo (default: Xuân Vĩnh)
-            + export exact timestamps, quiet gaps, and 30fps lip-sync envelope (`mouth_open_30fps`).
-  mix       Compose European classical chamber scores (`chamber_strings`, `nocturne_piano`,
-            `baroque_lute`, etc.) + atmospheric Foley SFX + -14 LUFS broadcast master.
-  assemble  Seamlessly stitch rendered 1080p chapter MP4s into one full-length film via FFmpeg xfade.
+  tts       Synthesize chapter narration with VieNeu-TTS v3 Turbo (default: Xuân Vĩnh),
+            applying `pronunciation_map` / `--glossary` for natural Vietnamese reading of
+            foreign proper nouns + exporting exact timestamps and smooth 30fps lip-sync.
+  mix       Master per-Act music tracks (or 10 classical synth themes) + real external Foley
+            SFX (`--sfx-dir` / `cues.sfx_dir` with automatic DSP fallback) + ambience beds
+            (`evening_rain`, `night_fire`, `city_wind`, `crowd_murmur`) at -14 LUFS.
+  qa        Automated pre-render audit of script.json, cues.json, cast.json & chapter HTML
+            (checks missing pronunciation entries, narration-to-prop/mood/walk alignment,
+            stiff horizontal arm angles, flat Y-lineups, and static camera warnings).
+  assemble  Stitch rendered 1080p chapter MP4s via lossless zero-RAM concat or chunked xfade.
 """
 
+from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
-import numpy as np
-import soundfile as sf
-from scipy import signal
+try:
+    import numpy as np
+except ImportError:
+    np = None
+try:
+    import soundfile as sf
+except ImportError:
+    sf = None
+try:
+    from scipy import signal
+except ImportError:
+    signal = None
 
 SR = 48000
 DEFAULT_VOICE = "Xuân Vĩnh"
+
+
+def load_pronunciation_map(spec: dict, glossary_path: str | None = None) -> dict:
+    """Merge pronunciation_map from cast/glossary JSON and chapter script.json (script wins)."""
+    merged = {}
+    if glossary_path and os.path.exists(glossary_path):
+        with open(glossary_path, "r", encoding="utf-8") as f:
+            g = json.load(f)
+        if isinstance(g, dict):
+            pm = g.get("pronunciation_map", g)
+            if isinstance(pm, dict):
+                merged.update({str(k): str(v) for k, v in pm.items() if isinstance(v, str)})
+    if isinstance(spec.get("pronunciation_map"), dict):
+        merged.update({str(k): str(v) for k, v in spec["pronunciation_map"].items() if isinstance(v, str)})
+    return merged
+
+
+def apply_pronunciation_map(text: str, pmap: dict) -> str:
+    """Replace foreign proper nouns with Vietnamese phonetic spellings for TTS only."""
+    if not pmap:
+        return text
+    out = text
+    # Sort longest keys first so "Jean Valjean" matches before "Valjean"
+    for term in sorted(pmap.keys(), key=len, reverse=True):
+        repl = pmap[term]
+        if not term.strip():
+            continue
+        pattern = re.compile(rf"(?<!\w){re.escape(term)}(?!\w)", flags=re.IGNORECASE)
+        out = pattern.sub(repl, out)
+    return out
 
 
 def trim_silence(audio: np.ndarray, sr: int, thresh: float = 0.008, pad_sec: float = 0.048) -> np.ndarray:
@@ -62,7 +108,6 @@ def extract_lipsync_30fps(audio: np.ndarray, sr: int, fps: int = 30) -> list:
     active = rms_arr[rms_arr > 0.015]
     p92 = float(np.percentile(active, 92)) if len(active) > 0 else 0.15
     norm_open = np.clip((rms_arr - 0.018) / max(p92 - 0.018, 0.05), 0.0, 1.0)
-    # Soft 5-frame Gaussian pre-smoothing + gentle attack/release envelope
     kernel = np.array([0.10, 0.22, 0.36, 0.22, 0.10], dtype=np.float64)
     if len(norm_open) >= 5:
         norm_open = np.convolve(norm_open, kernel, mode="same")
@@ -84,9 +129,10 @@ def cmd_tts(args):
     os.makedirs(args.out_dir, exist_ok=True)
     voice = args.voice or spec.get("voice", DEFAULT_VOICE)
     lead_silence = float(spec.get("lead_silence", 0.50))
+    pmap = load_pronunciation_map(spec, getattr(args, "glossary", None))
     segments = spec["segments"]
 
-    print(f"[ytb-book tts] Loading VieNeu-TTS v3 Turbo (voice={voice})...")
+    print(f"[ytb-book tts] Loading VieNeu-TTS v3 Turbo (voice={voice}, pronunciation_entries={len(pmap)})...")
     tts = Vieneu()
     sr = getattr(tts, "sample_rate", SR)
 
@@ -96,10 +142,11 @@ def cmd_tts(args):
 
     for seg in segments:
         key = seg["key"]
-        text = seg["text"]
+        display_text = seg["text"]
+        tts_text = apply_pronunciation_map(display_text, pmap)
         gap = float(seg.get("gap_after", 0.42))
-        print(f"  Synthesizing {key}: {text}")
-        raw = tts.infer(text=text, voice=voice)
+        print(f"  Synthesizing {key}: {tts_text}")
+        raw = tts.infer(text=tts_text, voice=voice)
         arr = np.asarray(raw, dtype=np.float32)
         if arr.ndim > 1:
             arr = arr.mean(axis=-1)
@@ -109,13 +156,18 @@ def cmd_tts(args):
 
         sf.write(os.path.join(args.out_dir, f"{key}.wav"), arr, sr)
         dur = len(arr) / sr
-        timeline.append({
+        entry = {
             "key": key,
             "start": round(cur, 3),
             "end": round(cur + dur, 3),
             "duration": round(dur, 3),
-            "text": text,
-        })
+            "text": display_text,
+        }
+        if tts_text != display_text:
+            entry["tts_text"] = tts_text
+        if "stage_cue" in seg:
+            entry["stage_cue"] = seg["stage_cue"]
+        timeline.append(entry)
         parts.append(arr)
         cur += dur
         parts.append(np.zeros(int(gap * sr), dtype=np.float32))
@@ -133,6 +185,7 @@ def cmd_tts(args):
         "sample_rate": sr,
         "fps": 30,
         "total_duration": round(total, 3),
+        "pronunciation_entries": len(pmap),
         "segments": timeline,
         "quiet_gaps": gaps,
         "mouth_open_30fps": mouth_30,
@@ -505,6 +558,40 @@ def place(buf: np.ndarray, clip: np.ndarray, t_sec: float, gain: float = 1.0, pa
     buf[st:en, 1] += seg * np.sin(ang)
 
 
+
+def load_external_sfx_mono(path: str, sr: int = SR) -> np.ndarray:
+    """Decode any external SFX/Foley file (WAV/MP3/FLAC/OGG) to 48kHz mono float64 via FFmpeg."""
+    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tf:
+        tmp_wav = tf.name
+    try:
+        subprocess.run(
+            ["ffmpeg", "-y", "-i", path, "-ar", str(sr), "-ac", "1", "-c:a", "pcm_s16le", tmp_wav],
+            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        data, _ = sf.read(tmp_wav, dtype="float64")
+        if data.ndim > 1:
+            data = data.mean(axis=1)
+        pk = float(np.max(np.abs(data))) + 1e-9
+        return data * (0.85 / pk) if pk > 0.85 else data
+    finally:
+        if os.path.exists(tmp_wav):
+            os.unlink(tmp_wav)
+
+
+def resolve_sfx_clip(kind: str, ev: dict, idx: int, sfx_dir: str | None = None) -> tuple[np.ndarray, str]:
+    """Prefer real recorded Foley file (ev['file'] or <sfx_dir>/<kind>.wav/.mp3), else DSP fallback."""
+    candidates = []
+    if ev.get("file"):
+        candidates.append(ev["file"])
+    if sfx_dir:
+        for ext in (".wav", ".flac", ".mp3", ".ogg"):
+            candidates.append(os.path.join(sfx_dir, f"{kind}{ext}"))
+    for cand in candidates:
+        if cand and os.path.exists(cand):
+            return load_external_sfx_mono(cand, SR), f"file:{os.path.basename(cand)}"
+    return make_sfx(kind, ev, idx), f"dsp:{kind}"
+
+
 def make_sfx(kind: str, ev: dict, idx: int) -> np.ndarray:
     rng = np.random.default_rng(100 + idx * 19)
     if kind == "church_bell":
@@ -527,6 +614,41 @@ def make_sfx(kind: str, ev: dict, idx: int) -> np.ndarray:
         b, a = signal.butter(2, [900 / (SR / 2), 3800 / (SR / 2)], btype="band")
         grit = signal.lfilter(b, a, rng.normal(0, 1, n)) * np.exp(-t / 0.022) * 0.42
         return (thud + grit) * 0.48
+    if kind == "march_steps":
+        dur = float(ev.get("dur", 2.4))
+        n = int(dur * SR); y = np.zeros(n)
+        step_interval = float(ev.get("interval", 0.52))
+        t_pos = 0.0
+        step_i = 0
+        while t_pos < dur - 0.22:
+            st = int(t_pos * SR)
+            step = make_sfx("footstep_cobble", ev, idx + step_i * 7)
+            ln = min(len(step), n - st)
+            y[st : st + ln] += step[:ln] * (0.85 + 0.15 * (step_i % 2))
+            t_pos += step_interval
+            step_i += 1
+        return y * 0.75
+    if kind == "torch_crackle":
+        dur = float(ev.get("dur", 2.2))
+        n = int(dur * SR); t = np.arange(n) / SR
+        b, a = signal.butter(2, [140 / (SR / 2), 750 / (SR / 2)], btype="band")
+        whoosh = signal.lfilter(b, a, rng.normal(0, 1, n)) * 0.24
+        pops = np.zeros(n)
+        for _ in range(int(dur * 9)):
+            p = int(rng.integers(0, max(1, n - 400)))
+            pt = np.arange(400) / SR
+            pops[p : p + 400] += rng.normal(0, 1, 400) * np.exp(-pt / 0.004) * rng.uniform(0.15, 0.45)
+        bp, ap = signal.butter(2, [1800 / (SR / 2), 6200 / (SR / 2)], btype="band")
+        crackle = signal.lfilter(bp, ap, pops)
+        env = np.sin(np.pi * t / dur) ** 0.7
+        return (whoosh + crackle) * env * 0.55
+    if kind == "musket_distant":
+        n = int(1.4 * SR); t = np.arange(n) / SR
+        crack = rng.normal(0, 1, n) * np.exp(-t / 0.045)
+        b, a = signal.butter(2, [120 / (SR / 2), 1800 / (SR / 2)], btype="band")
+        boom = signal.lfilter(b, a, crack)
+        tail = signal.lfilter(b, a, rng.normal(0, 1, n)) * np.exp(-t / 0.38) * 0.35
+        return (boom + tail) * 0.55
     if kind == "whoosh":
         dur = float(ev.get("dur", 0.42))
         n = int(dur * SR); t = np.arange(n) / SR
@@ -565,6 +687,44 @@ def make_sfx(kind: str, ev: dict, idx: int) -> np.ndarray:
     return np.zeros(1)
 
 
+def synth_ambience_bed(amb_kind: str, total_n: int, gain: float, variation: int = 0) -> np.ndarray | None:
+    """Generate stereo ambience bed (or load external audio file if amb_kind is an existing path)."""
+    if not amb_kind:
+        return None
+    if os.path.exists(amb_kind):
+        return load_external_music_bed(amb_kind, total_n / SR, offset_sec=0.0) * gain
+    rng = np.random.default_rng(42 + variation)
+    if amb_kind == "evening_rain":
+        br, ar = signal.butter(2, [450 / (SR / 2), 2600 / (SR / 2)], btype="band")
+        rf = signal.lfilter(br, ar, rng.normal(0, 1, total_n)) * gain
+        return np.stack([rf, np.roll(rf, 180)], axis=-1)
+    if amb_kind == "night_fire":
+        b1, a1 = signal.butter(2, [90 / (SR / 2), 520 / (SR / 2)], btype="band")
+        rumble = signal.lfilter(b1, a1, rng.normal(0, 1, total_n)) * gain * 1.1
+        pops = np.zeros(total_n)
+        for _ in range(int((total_n / SR) * 6)):
+            p = int(rng.integers(0, max(1, total_n - 320)))
+            pt = np.arange(320) / SR
+            pops[p : p + 320] += rng.normal(0, 1, 320) * np.exp(-pt / 0.0035) * rng.uniform(0.3, 1.0)
+        b2, a2 = signal.butter(2, [1900 / (SR / 2), 5800 / (SR / 2)], btype="band")
+        crackle = signal.lfilter(b2, a2, pops) * gain * 0.9
+        bed = rumble + crackle
+        return np.stack([bed, np.roll(bed, 240)], axis=-1)
+    if amb_kind == "city_wind":
+        b, a = signal.butter(2, [140 / (SR / 2), 920 / (SR / 2)], btype="band")
+        t = np.arange(total_n) / SR
+        mod = 0.65 + 0.35 * np.sin(2 * np.pi * 0.14 * t)
+        w = signal.lfilter(b, a, rng.normal(0, 1, total_n)) * mod * gain * 1.2
+        return np.stack([w, np.roll(w, 320)], axis=-1)
+    if amb_kind == "crowd_murmur":
+        b, a = signal.butter(2, [220 / (SR / 2), 1400 / (SR / 2)], btype="band")
+        t = np.arange(total_n) / SR
+        mod = 0.78 + 0.22 * np.sin(2 * np.pi * 0.23 * t + 0.7)
+        m = signal.lfilter(b, a, rng.normal(0, 1, total_n)) * mod * gain * 1.0
+        return np.stack([m, np.roll(m, 410)], axis=-1)
+    return None
+
+
 def compute_ducking(voice: np.ndarray, total_n: int, duck_db: float = -14.5) -> np.ndarray:
     """Smooth cinema-grade sidechain ducking: tucks music bed softly under narration (-14.5 dB default)."""
     hop = 480
@@ -598,7 +758,6 @@ def cmd_mix(args):
     total_n = int(duration * SR)
     master = np.zeros((total_n, 2), dtype=np.float64)
 
-    # Subtle cinema-grade BGM bed: default gain 0.16 (down from 0.42!) + -14.5 dB voice ducking
     bgm_gain = float(cues.get("bgm_gain", 0.16))
     duck_db = float(cues.get("duck_db", -14.5))
     music_track = args.music_file or cues.get("music_track")
@@ -620,23 +779,26 @@ def cmd_mix(args):
     bgm *= duck[:, None]
     master += bgm
 
-    # Optional soft atmospheric ambience bed (e.g. evening_rain) — also gently ducked under speech
-    if cues.get("ambience") == "evening_rain":
-        rng = np.random.default_rng(42 + variation)
-        br, ar = signal.butter(2, [450 / (SR / 2), 2600 / (SR / 2)], btype="band")
-        rf = signal.lfilter(br, ar, rng.normal(0, 1, total_n)) * float(cues.get("ambience_gain", 0.011))
-        master[:, 0] += rf * (0.55 + 0.45 * duck)
-        master[:, 1] += np.roll(rf, 180) * (0.55 + 0.45 * duck)
+    amb_kind = cues.get("ambience")
+    if amb_kind:
+        amb_gain = float(cues.get("ambience_gain", 0.014))
+        amb = synth_ambience_bed(amb_kind, total_n, amb_gain, variation=variation)
+        if amb is not None:
+            amb_duck = (0.55 + 0.45 * duck)[:, None]
+            master += amb[:total_n] * amb_duck
 
     vlen = min(len(voice_lr), total_n)
     master[:vlen] += voice_lr[:vlen] * 1.18
 
+    sfx_dir = getattr(args, "sfx_dir", None) or cues.get("sfx_dir")
+    sfx_sources = []
     for idx, ev in enumerate(cues.get("sfx", [])):
         t = float(ev["t"])
         kind = ev["type"]
         gain = float(ev.get("gain", 0.50))
         pan = float(ev.get("pan", 0.0))
-        clip = make_sfx(kind, ev, idx)
+        clip, src_tag = resolve_sfx_clip(kind, ev, idx, sfx_dir=sfx_dir)
+        sfx_sources.append(src_tag)
         if len(clip) > 1:
             place(master, clip, t, gain, pan)
 
@@ -663,7 +825,7 @@ def cmd_mix(args):
     finally:
         if os.path.exists(pre_wav):
             os.unlink(pre_wav)
-    print(f"[ytb-book mix] Mastered {args.out} ({duration:.2f}s, {score_src}, bgm_gain={bgm_gain}, duck={duck_db}dB, -14 LUFS)")
+    print(f"[ytb-book mix] Mastered {args.out} ({duration:.2f}s, {score_src}, amb={amb_kind or 'none'}, sfx={len(sfx_sources)}, -14 LUFS)")
 
 
 def probe_duration(path: str) -> float:
@@ -772,27 +934,235 @@ def cmd_assemble(args):
     print(f"[ytb-book assemble] Assembled {len(chapters)} chapters ({mode}) -> {args.out} ({final_dur:.2f}s)")
 
 
+
+
+# ============================================================
+# Automated Pre-Render QA Gate (`ytb_book_cli.py qa`)
+# ============================================================
+NARRATION_STAGE_RULES = [
+    ("súng|tay súng|khẩu súng|nòng súng", ["rifle", "hold_rifle_ready", "hold_rifle_aim"], "Lời thoại nhắc đến súng nhưng cảnh không có prop 'rifle' hoặc pose 'hold_rifle_*'"),
+    ("đuốc|ánh đuốc|ngọn đuốc", ["torch", "hold_torch", "night_torch"], "Lời thoại nhắc đến đuốc nhưng cảnh không có 'torch' hoặc lighting 'night_torch'"),
+    ("đèn lồng|ngọn đèn", ["lantern", "hold_lantern", "candlestick"], "Lời thoại nhắc đến đèn nhưng cảnh không có prop 'lantern'/'candlestick'"),
+    ("cười vang|mỉm cười|nụ cười", ["joy", "fearless", "warm"], "Lời thoại nhắc đến cười nhưng cảnh không đặt mood 'joy'/'fearless'/'warm'"),
+    ("tiến sát|hành quân|bước tới|chạy qua", ["walkAmp", "walk_natural", "march_steps"], "Lời thoại mô tả di chuyển/tiến sát nhưng cảnh thiếu 'walkAmp' hoặc hiệu ứng bước chân"),
+]
+
+FOREIGN_WORD_RE = re.compile(r"\b[A-Z][a-zà-ỹ']+(?:[A-Z][a-z]+)?\b")
+VIETNAMESE_DIACRITICS_RE = re.compile(r"[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđÀÁẠẢÃÂẦẤẬẨẪĂẰẮẶẲẴÈÉẸẺẼÊỀẾỆỂỄÌÍỊỈĨÒÓỌỎÕÔỒỐỘỔỖƠỜỚỢỞỠÙÚỤỦŨƯỪỨỰỬỮỲÝỴỶỸĐ]")
+
+
+def run_chapter_qa(script_path: str | None, html_path: str | None, cast_path: str | None, cues_path: str | None) -> dict:
+    issues = []
+    warnings = []
+
+    script_spec = {}
+    if script_path and os.path.exists(script_path):
+        with open(script_path, "r", encoding="utf-8") as f:
+            script_spec = json.load(f)
+
+    pmap = load_pronunciation_map(script_spec, cast_path)
+    pmap_lower = {k.lower() for k in pmap.keys()}
+
+    full_narration = " ".join(seg.get("text", "") for seg in script_spec.get("segments", []))
+
+    # 1. Check foreign proper nouns missing from pronunciation_map
+    if full_narration:
+        suspects = set()
+        for seg in script_spec.get("segments", []):
+            txt = seg.get("text", "")
+            # Skip first word of sentence (often capitalized Vietnamese word)
+            words = txt.split()
+            for w in words[1:]:
+                clean = re.sub(r"[^\w'-]", "", w)
+                if len(clean) >= 4 and clean[0].isupper() and not VIETNAMESE_DIACRITICS_RE.search(clean):
+                    if clean.lower() not in pmap_lower and not any(clean.lower() in k for k in pmap_lower):
+                        suspects.add(clean)
+        if suspects:
+            warnings.append(f"[TTS] Phát hiện tên riêng nước ngoài chưa có trong pronunciation_map: {', '.join(sorted(suspects))}")
+
+    html_src = ""
+    if html_path and os.path.exists(html_path):
+        with open(html_path, "r", encoding="utf-8") as f:
+            html_src = f.read()
+
+    cues_src = ""
+    if cues_path and os.path.exists(cues_path):
+        with open(cues_path, "r", encoding="utf-8") as f:
+            cues_src = f.read()
+
+    # Per-segment `stage_cue` blocks in script.json are also valid staging evidence
+    stage_cue_src = json.dumps(
+        [seg.get("stage_cue") for seg in script_spec.get("segments", []) if seg.get("stage_cue")],
+        ensure_ascii=False,
+    ) if script_spec.get("segments") else ""
+
+    combined_stage = html_src + "\n" + cues_src + "\n" + stage_cue_src
+
+    # 2. Check narration-to-stage alignment
+    if full_narration and combined_stage.strip():
+        low_nar = full_narration.lower()
+        for pat, expected_tokens, msg in NARRATION_STAGE_RULES:
+            if re.search(pat, low_nar):
+                if not any(tok in combined_stage for tok in expected_tokens):
+                    warnings.append(f"[STAGE] {msg}")
+
+    # 3. Check HTML for zombie horizontal arms, flat Y-lineups, and static camera
+    if html_src:
+        zombie_matches = re.findall(r"upper\s*:\s*(0\.\d+)[^}]*hand\s*:\s*[\"']relaxed[\"']", html_src)
+        if zombie_matches:
+            issues.append(f"[RIG] Phát hiện {len(zombie_matches)} góc tay kiểu cũ (upper < 1.0 với hand='relaxed') dễ gây dáng tay ngang cứng; hãy dùng pose preset (vd: pose: 'idle_relaxed').")
+
+        y_vals = re.findall(r"\by\s*:\s*(\d{3,4})\b", html_src)
+        if len(y_vals) >= 3 and len(set(y_vals)) == 1:
+            warnings.append(f"[STAGING] Có {len(y_vals)} nhân vật dùng chung đúng 1 tọa độ y={y_vals[0]} (dàn hàng ngang phẳng); hãy tạo lệch chiều sâu y + scale.")
+
+        if not any(tok in html_src for tok in ("applyCamera", "blendCamera", "waistUp", "ctx.scale(")):
+            warnings.append("[CAMERA] Không thấy hiệu ứng đổi cỡ cảnh / đẩy máy (applyCamera / blendCamera / waistUp) trong chương.")
+
+        if "lighting" not in html_src:
+            warnings.append("[LIGHTING] Chưa truyền tham số `lighting` (vd: 'night_torch', 'cold_dawn') cho nhân vật để đồng bộ ánh sáng với nền.")
+
+        # Roles used in HTML must exist in the project cast (or be a built-in archetype)
+        used_roles = set(re.findall(r"role\s*:\s*[\"']([a-z0-9_]+)[\"']", html_src))
+        if used_roles:
+            known = set(BUILTIN_ROLE_IDS)
+            if cast_path and os.path.exists(cast_path):
+                try:
+                    with open(cast_path, "r", encoding="utf-8") as f:
+                        known |= set((json.load(f).get("roles") or {}).keys())
+                except (OSError, json.JSONDecodeError):
+                    pass
+            unknown = sorted(used_roles - known) if (cast_path and os.path.exists(cast_path)) else []
+            if unknown:
+                issues.append(f"[CAST] Vai chưa được định nghĩa trong cast.json (sẽ bị thay bằng scholar_host): {', '.join(unknown)}")
+            if (used_roles - set(BUILTIN_ROLE_IDS)) and "registerCast" not in html_src:
+                issues.append("[CAST] HTML dùng vai riêng của dự án nhưng không gọi registerCast(castJson) — nhân vật sẽ bị thay bằng scholar_host.")
+
+    return {
+        "passed": len(issues) == 0,
+        "issues": issues,
+        "warnings": warnings,
+    }
+
+
+BUILTIN_ROLE_IDS = (
+    "scholar_host", "essayist_host", "modern_protagonist", "modern_mentor", "modern_woman",
+    "period_noble", "period_rebel", "period_rebel_alt", "period_soldier", "period_worker",
+    "period_townsperson_m", "period_townsperson_f", "period_judge", "period_tavern",
+    "epic_hero", "scifi_traveler",
+    # v3 generic aliases
+    "student_rebel", "student_rebel_alt", "soldier_guard", "factory_worker",
+    "townsperson_man", "townsperson_woman", "court_judge", "tavern_patron",
+)
+
+SKILL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+PROJECT_KIT_STUB = '''/**
+ * {title} — project_kit.js (PROJECT-SPECIFIC helpers, NOT part of the ytb-book skill)
+ *
+ * Put everything unique to THIS book here and design it fresh for this project:
+ *   - brand host / mascot drawing (if the channel uses one)
+ *   - book cover 3D, editorial diagrams, metaphors (ANALYSIS mode)
+ *   - procedural world / location helpers (Track B 5-layer Canvas worlds)
+ * Never copy helpers from a previous book verbatim — keep every film visually distinct.
+ */
+import {{ clamp, lerp, TAU }} from "/core/runtime/motion.js";
+
+export {{}};
+'''
+
+
+def cmd_init(args):
+    """Scaffold a new, self-contained book project (engine copies + empty per-book cast)."""
+    import shutil
+
+    slug = re.sub(r"[^a-z0-9_]+", "_", args.slug.lower()).strip("_")
+    if not slug:
+        sys.exit("init: --slug must contain letters/digits")
+    proj = os.path.abspath(os.path.join(args.root, slug))
+    cast_path = os.path.join(proj, "cast.json")
+    if os.path.exists(cast_path) and not args.force:
+        sys.exit(f"init: {cast_path} already exists (use --force to refresh engine files only)")
+
+    for sub in ("chapters", "assets/plates", "assets/music", "assets/sfx", "out"):
+        os.makedirs(os.path.join(proj, sub), exist_ok=True)
+
+    # Generic engine files are copied (not imported from the skill) so each project is frozen & portable
+    for fn in ("actor_engine.js", "scene_kit.js", "literary_cast.js"):
+        shutil.copy2(os.path.join(SKILL_DIR, "scripts", fn), os.path.join(proj, fn))
+
+    if not os.path.exists(cast_path):
+        cast = {
+            "$schema": os.path.join(SKILL_DIR, "templates", "cast.schema.json"),
+            "book": args.title or slug,
+            "mode": args.mode.upper(),
+            "style": args.style,
+            "pronunciation_map": {},
+            "roles": {},
+        }
+        with open(cast_path, "w", encoding="utf-8") as f:
+            json.dump(cast, f, ensure_ascii=False, indent=2)
+            f.write("\n")
+
+    kit_path = os.path.join(proj, "project_kit.js")
+    if not os.path.exists(kit_path):
+        with open(kit_path, "w", encoding="utf-8") as f:
+            f.write(PROJECT_KIT_STUB.format(title=args.title or slug))
+
+    print(json.dumps({
+        "project": proj,
+        "cast": cast_path,
+        "next": "Fill cast.json roles (extends a base archetype) + pronunciation_map for THIS book, then write chapters/ch01/script.json",
+    }, ensure_ascii=False, indent=2))
+
+
+def cmd_qa(args):
+    report = run_chapter_qa(args.script, args.html, args.cast, args.cues)
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    if not report["passed"] or (args.strict and report["warnings"]):
+        sys.exit(1)
+
+
 def main():
-    p = argparse.ArgumentParser(prog="ytb_book_cli.py", description="ytb-book v2 studio pipeline CLI")
+    p = argparse.ArgumentParser(prog="ytb_book_cli.py", description="ytb-book v4 studio pipeline CLI")
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    pt = sub.add_parser("tts", help="Synthesize chapter voiceover via VieNeu-TTS v3 Turbo + 30fps lip-sync")
+    pi = sub.add_parser("init", help="Scaffold a new self-contained book project (engine copies + empty cast.json + project_kit.js)")
+    pi.add_argument("--slug", required=True, help="Project folder name, e.g. bo_gia")
+    pi.add_argument("--root", default=".", help="Parent directory (default: current directory)")
+    pi.add_argument("--title", default=None, help="Book title as displayed (e.g. 'Bố Già (The Godfather)')")
+    pi.add_argument("--mode", choices=["story", "analysis", "STORY", "ANALYSIS"], default="story")
+    pi.add_argument("--style", choices=["chiaroscuro", "ligne_claire"], default="chiaroscuro")
+    pi.add_argument("--force", action="store_true", help="Re-copy engine files into an existing project (keeps cast.json & project_kit.js)")
+    pi.set_defaults(func=cmd_init)
+
+    pt = sub.add_parser("tts", help="Synthesize chapter voiceover via VieNeu-TTS v3 Turbo + pronunciation_map + 30fps lip-sync")
     pt.add_argument("--script", required=True, help="Path to chapter script.json")
     pt.add_argument("--out-dir", required=True, help="Output directory for voice_vi.wav & voice_timeline.json")
+    pt.add_argument("--glossary", default=None, help="Optional cast.json or glossary JSON containing pronunciation_map")
     pt.add_argument("--voice", default=None, help=f"Override VieNeu voice preset (default: {DEFAULT_VOICE})")
     pt.set_defaults(func=cmd_tts)
 
-    pm = sub.add_parser("mix", help="Master subtle cinema score (external Act tracks or 10 procedural themes) + Foley at -14 LUFS")
+    pm = sub.add_parser("mix", help="Master subtle cinema score + external/DSP Foley + ambience at -14 LUFS")
     pm.add_argument("--cues", required=True, help="Path to chapter cues.json")
     pm.add_argument("--voice", required=True, help="Path to voice_vi.wav")
-    pm.add_argument("--music-file", default=None, help="Optional external per-Act music track (MP3/WAV/FLAC; overrides cues.music_track)")
+    pm.add_argument("--music-file", default=None, help="Optional external per-Act music track (overrides cues.music_track)")
+    pm.add_argument("--sfx-dir", default=None, help="Optional folder of real Foley WAV/MP3 files (overrides cues.sfx_dir; DSP fallback if missing)")
     pm.add_argument("--out", required=True, help="Output mastered WAV path")
     pm.set_defaults(func=cmd_mix)
 
+    pq = sub.add_parser("qa", help="Pre-render automated QA check for pronunciation, props/moods, arm poses, staging & camera")
+    pq.add_argument("--script", default=None, help="Path to chapter script.json")
+    pq.add_argument("--html", default=None, help="Path to chapter HTML scene file")
+    pq.add_argument("--cast", default=None, help="Path to project cast.json (for pronunciation_map check)")
+    pq.add_argument("--cues", default=None, help="Path to chapter cues.json")
+    pq.add_argument("--strict", action="store_true", help="Exit with code 1 if any warnings are present")
+    pq.set_defaults(func=cmd_qa)
+
     pa = sub.add_parser("assemble", help="Stitch chapter MP4s into one seamless full-length movie")
     pa.add_argument("--chapters", nargs="+", required=True, help="Ordered list of chapter MP4 paths")
-    pa.add_argument("--xfade", type=float, default=0.0, help="Crossfade duration in seconds (default 0 = zero-RAM lossless concat; >0 uses RAM-safe 3-input chunked xfade)")
-    pa.add_argument("--threads", type=int, default=4, help="Max FFmpeg encoding threads when --xfade > 0 (default: 4 to keep desktop responsive)")
+    pa.add_argument("--xfade", type=float, default=0.0, help="Crossfade duration in seconds (default 0 = zero-RAM lossless concat)")
+    pa.add_argument("--threads", type=int, default=4, help="Max FFmpeg encoding threads when --xfade > 0")
     pa.add_argument("--out", required=True, help="Output full-length MP4 path")
     pa.set_defaults(func=cmd_assemble)
 

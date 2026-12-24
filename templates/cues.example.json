@@ -1,0 +1,17 @@
+{
+  "duration": 34.0,
+  "music_track": "assets/music/act4_barricade_strings.wav",
+  "music_offset": 0.0,
+  "mood": "barricade_march",
+  "variation": 2,
+  "bgm_gain": 0.16,
+  "duck_db": -14.5,
+  "ambience": "night_fire",
+  "ambience_gain": 0.018,
+  "sfx_dir": "assets/sfx",
+  "sfx": [
+    { "t": 1.0, "type": "torch_crackle", "gain": 0.32, "pan": -0.35 },
+    { "t": 7.5, "type": "footstep_cobble", "gain": 0.40, "pan": -0.20 },
+    { "t": 16.5, "type": "march_steps", "gain": 0.45, "pan": 0.55 }
+  ]
+}

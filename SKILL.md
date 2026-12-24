@@ -2,133 +2,95 @@
 name: ytb-book
 description: >-
   End-to-end Vietnamese YouTube animated book-storytelling & deep-analysis video studio
-  (30s hooks up to flexible 15–45 minute long-form films). Automatically adapts between
-  two modes based on the book: STORY mode (90% immersive full-story narration + 10%
-  subtle emotional/thematic resonance for novels, epics & sci-fi like Les Misérables,
-  Don Quixote, Dune) and ANALYSIS mode (70% concept/framework breakdown + 30% stories
-  for non-fiction/self-help like Atomic Habits, Rich Dad Poor Dad). Combines rich,
-  non-repetitive location-specific backgrounds (12–18+ bespoke painterly plates OR true
-  5-layer hand-crafted Canvas worlds — zero lazy polygon overlays), Artisan HTML5 Canvas
-  principal & supporting ensemble characters (`literary_cast.js` + `drawSupportingEnsemble`,
-  first-appearance Character Intro Plates, smooth 30fps lip-sync, zero bowling-pin blobs),
-  VieNeu-TTS v3 Turbo narration ("Xuân Vĩnh" by default), subtle cinema-ducked multi-Act
-  soundtracks (external per-Act tracks with continuous offset OR 10 evolving classical
-  themes at -14 LUFS), low-RAM desktop-safe chapter rendering & lossless FFmpeg concat,
-  and mandatory visual QA.
+  (30s hooks up to flexible 15–45 minute long-form films) for ANY book genre. Automatically
+  adapts between STORY mode (90/10 for novels, epics, sci-fi, history) and ANALYSIS mode
+  (70/30 for non-fiction, habits, finance, psychology, philosophy). Every book is a
+  self-contained project (`ytb_book_cli.py init`) with its own freshly designed `cast.json`
+  and `project_kit.js` — the skill ships only generic engines: a data-driven HTML5 Canvas
+  character engine (`actor_engine.js`, 16 generic archetypes, 17 semantic `POSE_PRESETS`,
+  7 `LIGHTING_PRESETS`), cinematic camera & foreground FX (`scene_kit.js`), VieNeu-TTS v3
+  Turbo ("Xuân Vĩnh") with Vietnamese `pronunciation_map` + 30fps lip-sync, cinema-ducked
+  multi-Act music + external/DSP Foley (`-14 LUFS`), automated pre-render QA (`qa`), and
+  desktop-safe lossless FFmpeg assembly.
 ---
 
-# `ytb-book` v3 — Vietnamese Animated Book Storytelling & Analysis Studio
+# `ytb-book` v4 — Multi-Genre Vietnamese Animated Book Storytelling & Analysis Studio
 
-Produce broadcast-grade **1080p @ 30fps H.264 MP4** Vietnamese animated book videos (from 30s hooks to **flexible 15–45 minute long-form films** matched to each book's scope) with **zero subtitles**, **artisan HTML5 Canvas principal + supporting ensemble characters**, **rich non-repetitive location-specific backgrounds**, and **subtle voice-first multi-Act mastered audio (`-14 LUFS`)**.
+Produce broadcast-grade **1080p @ 30fps H.264 MP4** Vietnamese animated book videos (30s hooks to **flexible 15–45 minute films**) for **any book** — with **zero built-in book casts**, **zero subtitles**, **scene-graded HTML5 Canvas characters**, **3-shot cinematic framing**, **natural Vietnamese pronunciation of foreign names**, and **voice-first `-14 LUFS` audio**.
 
 ## Dependencies
-- **`explainer-video` skill** (`/home/sonnh/.gemini/config/plugins/explainer-video`): Deterministic HTML5 Canvas stage (`ExplainerStage`, `motion.js`), automated QA (`core/render/readcheck.mjs`), and headless 1080p MP4 renderer (`core/render/render-video.mjs`).
-- **VieNeu-TTS v3 Turbo (`vieneu`)**: Local Vietnamese + European proper-name 48kHz TTS (`/home/sonnh/Documents/test_iq/.venv/bin/python`, `vieneu`, `soundfile`, `scipy`, `numpy`).
-- **Optional Per-Act Music & Painterly Location Generators**: `image-generator` (Nano Banana) for cohesive 12–18 plate location suites; `gemini-api-cli` / Lyria (or curated CC0 orchestral tracks) for rich per-Act soundtracks.
-- **FFmpeg & FFprobe**: `-14 LUFS` EBU R128 loudness mastering, keyframe visual QA extraction, and zero-RAM lossless concat assembly.
+- **`explainer-video` skill** (`/home/sonnh/.gemini/config/plugins/explainer-video`): Deterministic HTML5 Canvas stage (`ExplainerStage`, `motion.js`), automated QA (`core/render/readcheck.mjs`), headless 1080p MP4 renderer (`core/render/render-video.mjs`).
+- **VieNeu-TTS v3 Turbo (`vieneu`)**: Local Vietnamese 48kHz TTS (`/home/sonnh/Documents/test_iq/.venv/bin/python`, `vieneu`, `soundfile`, `scipy`, `numpy`).
+- **Optional Assets**: `image-generator` (Nano Banana) for cohesive 12–18 plate location suites; `gemini-api-cli` / Lyria or CC0 orchestral tracks for per-Act soundtracks; real Foley `.wav` in `<project>/assets/sfx/`.
+- **FFmpeg & FFprobe**: `-14 LUFS` EBU R128 mastering, keyframe QA extraction, zero-RAM lossless concat.
 
 ## Non-Negotiable Creative & Craft Rules
-Read [references/script-craft.md](./references/script-craft.md), [references/director-rules.md](./references/director-rules.md), and [references/brand-mascot.md](./references/brand-mascot.md) before writing scripts or authoring scenes:
+Read [references/script-craft.md](./references/script-craft.md), [references/director-rules.md](./references/director-rules.md), and [references/character-system.md](./references/character-system.md) before authoring scripts or scenes.
 
-1. **Automatic 2-Mode Book Classification (`STORY` vs `ANALYSIS`) & Flexible Runtime (15–45 Min)**:
-   - **Mode 1 · `STORY` (`90/10`)** — *Novels, European classics, epics, sci-fi, mysteries* (*Những Người Khốn Khổ, Don Quixote, Xứ Cát / Dune, Bá Tước Monte Cristo, Tội Ác & Trừng Phạt, Nhà Giả Kim*): **90% immersive, continuous full-story narration** from opening to ending + **10% subtle emotional/thematic depth** woven into climax beats and a 1–2 min closing resonance.
-   - **Mode 2 · `ANALYSIS` (`70/30`)** — *Non-fiction, habits, finance, psychology, philosophy, history* (*Atomic Habits, Cha Giàu Cha Nghèo, Đắc Nhân Tâm, Tâm Lý Học Về Tiền, Sapiens*): **70% structured idea/model/lesson breakdown** + **30% concrete illustrative stories**.
-   - **Flexible Length (`15 – 45 minutes`)**: *15–22m* for concise books/novellas; *22–32m* for standard novels; *32–45m* for grand multi-arc epics.
-2. **Hands-Off Script Pipeline ("Phiếu Duyệt 60 Giây" + 2-Pass Automated Editorial QA)**:
-   - Present a **15-line Executive Blueprint** first (Mode, Runtime 15–45m, Tone Preset, Character Intro roster, Background Location List, Per-Act Music Plan, 5-line Act Map, and verbatim 30s Hook + optional 30s `Xuân Vĩnh` audio sample).
-   - Once approved, execute Pass-2 Editorial Audit (factual fidelity, zero AI clichés, Open Loops every 2.5–3.5m, natural spoken cadence for `Xuân Vĩnh`).
-3. **Default Voice (`Xuân Vĩnh`) + Smooth 30fps Lip-Sync**:
-   - Use VieNeu-TTS v3 Turbo preset **`Xuân Vĩnh`** (`Nam · Bắc · Phong cách tự nhiên`) by default.
-   - `ytb_book_cli.py tts` exports smoothed `mouth_open_30fps` in `voice_timeline.json` (zero frame-to-frame jaw chatter).
-4. **Artisan Principal & Supporting Ensemble Characters (`scripts/literary_cast.js`)**:
-   - NEVER use crude geometric blocks OR **bowling-pin (`circle + half-ellipse`) crowd silhouettes**!
-   - Use `drawLiteraryActor`, `blendMood`, `drawSupportingEnsemble`, and `drawCharacterIntroCard` from `scripts/literary_cast.js`.
-   - **True Group & Supporting Cast Rule:** Whenever a scene depicts a group, circle of friends, barricade, battle, courtroom, factory, tavern, wedding, or town square, **ALWAYS stage 3–7 properly illustrated characters** (leads + `drawSupportingEnsemble` supporting cast at depth scales `0.60–0.85×` with subtle `depthVeil`). Only use 1 solitary actor when the story beat is genuinely solitary!
-   - **First-Appearance Character Intro Plate (`drawCharacterIntroCard`):** Show concise diegetic name/role plaques (~2.5–3.5s) ONLY for **named principal characters** on their first appearance — never pop up name cards for unnamed supporting actors/crowds.
-5. **Rich, Non-Repetitive Location Backgrounds (12–18+ Unique Settings · Zero Lazy Overlays!)**:
-   - **HARD BAN:** NEVER slap flat unshaded Canvas polygons, grey `fillRect` brick stacks, or solid rectangle flags onto a recycled plate to fake another location!
-   - **Location Diversity Quota:** Plan **12–18 unique location backgrounds** for 20–45m films (8–12 for 15–22m; **minimum 3–4 distinct settings per Act**; never repeat the exact same background plate across >2 consecutive chapters unless the plot stays in that room).
-   - **Two Approved Workflows:**
-     - **Track A (Recommended) · Bespoke AI Painterly Location Suite:** Generate 12–18 cohesive 16:9 plates via `image-generator` (locked to one unified style prompt: **Style 1 · Chiaroscuro Oil** or **Style 3 · Ligne Claire Watercolor**) so every major location (courtroom, tavern, barricade, forest, convent, sewers, palace, etc.) is richly painted and authentic.
-     - **Track B · Full 5-Layer Hand-Crafted Canvas Architecture:** If drawing procedural worlds, build all **5 depth layers** (sky/atmosphere → distant horizon haze → shaded midground architecture/foliage → perspective textured ground & shaded hero props → foreground framing + volumetric light & weather particles).
-   - **Zero Subtitles:** Diegetic typography only (Character Intro Plates, auto-sized historical plaques, documents, maps, embossed book covers).
-6. **Subtle Cinema-Ducked Multi-Act Soundtrack (`-14 LUFS`)**:
-   - **Voice-First Mixing:** Keep music softly tucked underneath `Xuân Vĩnh` (`bgm_gain` default **`0.16`**, sidechain **`duck_db=-14.5 dB`** under active speech, warm low-pass speech pocket `2.4–3.2 kHz`) so music enhances emotion without ever competing with narration!
-   - **Per-Act Musical Variety (Minimum 4–5 Distinct Tracks/Themes per Film):**
-     - **Preferred:** Generate or curate **1 rich instrumental track per major Act** (e.g. via Gemini API / Lyria or CC0 orchestral/chamber music) and pass `music_track` + incremental `music_offset` in each chapter's `cues.json` so music evolves seamlessly across the Act instead of restarting every 40s!
-     - **Offline Procedural Fallback:** Choose distinct Act moods from the **10 built-in evolving themes** (`chamber_strings`, `nocturne_piano`, `baroque_lute`, `tragic_elegy`, `pastoral_waltz`, `tension_ostinato`, `barricade_march`, `sacred_choir_pad`, `desert_odyssey`, `epic_finale`) AND vary `variation` (`0..7`) per chapter.
+1. **Automatic 2-Mode Book Classification & Flexible Runtime (15–45 Min)**:
+   - **`STORY` (`90/10`)** — Novels, classics, epics, sci-fi, mysteries: **90% continuous story narration** + **10% subtle emotional/thematic resonance** (climax beats + 1–2 min closing).
+   - **`ANALYSIS` (`70/30`)** — Non-fiction, habits, finance, psychology, philosophy: **70% concept/model breakdown** + **30% illustrative stories**.
+   - Runtime by scope: *15–22m* concise books/novellas · *22–32m* standard novels · *32–45m* grand multi-arc epics (table in `script-craft.md`).
+2. **One Self-Contained Project Per Book — No Built-In Casts, No Shared Mascot**:
+   - Start every book with `ytb_book_cli.py init --slug <book_slug> --title "<Tên sách>" --mode story|analysis`. This creates `<book_slug>/` with frozen copies of the generic engines, an **empty** `cast.json`, and a `project_kit.js` stub.
+   - **Design a fresh cast for THIS book** in `<project>/cast.json` (format: `templates/cast.example.json`, schema: `templates/cast.schema.json`), extending the 16 generic `BASE_ARCHETYPES`. Never reuse another project's cast verbatim; vary palettes, hair/outfit combos and silhouettes so every film looks distinct.
+   - Brand host/mascot, 3D book covers, editorial diagrams, procedural world helpers → **`<project>/project_kit.js`**, designed per book. NEVER add book-specific code to the skill's engine files.
+   - Load the cast once per chapter: `registerCast(await fetch("./cast.json").then(r => r.json()))`. Unknown roles log a warning and fall back to `scholar_host`; `qa --cast` flags them as `[CAST]` issues.
+3. **Semantic Poses & Scene Lighting (Zero Zombie Arms · Zero Flat Cutouts)**:
+   - NEVER guess raw arm radian angles (`upper: 0.7` → stiff horizontal arms). Pass semantic `pose` presets (`idle_relaxed`, `walk_natural`, `hold_rifle_ready`, `hold_rifle_aim`, `hold_torch`, `hold_lantern`, `hold_book`, `cheer_raise`, `arms_crossed`, `point_forward`, `plead_open`, …).
+   - ALWAYS pass `lighting` (`night_torch`, `cold_dawn`, `warm_indoor`, `daylight_soft`, `dramatic_noir`, `desert_sun`) to `drawLiteraryActor` / `drawSupportingEnsemble` so characters share the plate's grade, rim light and contact shadows.
+   - Group/crowd scenes: **3–7 illustrated characters** on 2–3 depth planes (`y` + `scale 0.60–0.85×`, `depthVeil`), never a flat lineup; never bowling-pin blobs. `drawCharacterIntroCard` ONLY for named principals on first appearance (~2.5–3.5s).
+4. **3-Shot Cinematic Framing & Live Atmosphere (`scene_kit.js`)**: Alternate **Wide / Medium (`1.24×` or `waistUp`) / Close-up (`1.52×`)** every 3–5s via `applyCamera` / `blendCamera`; add `drawAtmosphereFX` (`embers`, `smoke`, `rain`, `dust`, `snow`) + `drawCinematicGrade`.
+5. **Natural Pronunciation + Voice-First Audio (`-14 LUFS`)**:
+   - `pronunciation_map` in `cast.json` (and/or `script.json`) for every foreign proper noun; pass `--glossary cast.json` to `tts` (on-screen spelling stays original).
+   - Music subtly under `Xuân Vĩnh` (`bgm_gain=0.16`, `duck_db=-14.5`). **4–5 distinct per-Act themes**: preferred 1 track per Act with incremental `music_offset` across that Act's chapters; offline fallback = 10 procedural moods + per-chapter `variation 0..7`. Add `ambience` bed + scene-matched `sfx` (real `.wav` first, DSP fallback).
+6. **Rich Non-Repetitive Backgrounds & Zero Subtitles**: 8–12 settings (15–22m) / **12–18 settings** (22–45m), min 3–4 per Act, no plate reused across >2 consecutive chapters unless the plot stays there. Track A (recommended): cohesive AI painterly plates locked to one style (`chiaroscuro` / `ligne_claire`). Track B: full 5-layer Canvas worlds. **HARD BAN** on flat unshaded polygon/`fillRect` overlays on recycled plates. Diegetic typography only.
 
-## 5-Step Production Workflow (Per Chapter)
+## 5-Step Production Workflow
 
-### Step 1 · Classify Book, Present 60s Blueprint (With Location & Music Plan) & Draft Chapters
-Confirm the **60-Second Executive Blueprint** (Mode, Runtime 15–45m, Tone, Character Intro Roster, **12–18 Location List**, **Per-Act Music Plan**, Act Map, 30s Hook), then draft 30–45s modular chapters and run Pass-2 Editorial QA.
-Save each chapter's narration as `chapters/chXX/script.json`:
-```json
-{
-  "voice": "Xuân Vĩnh",
-  "lead_silence": 0.50,
-  "segments": [
-    {"key": "s1", "text": "Mười chín năm khổ sai… chỉ vì một ổ bánh mì ăn trộm cho đàn cháu đang chết đói.", "gap_after": 0.45}
-  ]
-}
-```
-
-### Step 2 · Audio-First TTS (`Xuân Vĩnh`) + Smooth 30fps Lip-Sync Export
+### Step 0 · Scaffold the Book Project
 ```bash
 PY=/home/sonnh/Documents/test_iq/.venv/bin/python
 SKILL=/home/sonnh/.gemini/config/skills/ytb-book
+"$PY" "$SKILL/scripts/ytb_book_cli.py" init --slug <book_slug> --title "<Tên sách>" --mode story --style chiaroscuro
+cd <book_slug>   # all following paths are relative to the project folder
+```
 
+### Step 1 · 60s Blueprint, `cast.json` & Chapter `script.json`
+Present the **60-Second Executive Blueprint** (Mode, Runtime, Tone/Style, fresh Character roster + pronunciation table, 12–18 Location list, Per-Act Music plan, 5-Act map, verbatim 30s Hook). Once approved: fill `cast.json`, write chapters, run Pass-2 Editorial QA, save `chapters/chXX/script.json` (see `templates/script.example.json`, with per-segment `stage_cue`).
+
+### Step 2 · Audio-First TTS (`Xuân Vĩnh`) + Pronunciation Map + 30fps Lip-Sync
+```bash
 "$PY" "$SKILL/scripts/ytb_book_cli.py" tts \
-  --script chapters/chXX/script.json \
-  --out-dir chapters/chXX/audio
+  --script chapters/chXX/script.json --glossary cast.json --out-dir chapters/chXX/audio
 ```
 
-### Step 3 · Master Subtle Multi-Act Score & Atmospheric Foley (`-14 LUFS`)
-Create `chapters/chXX/audio/cues.json` with either an external per-Act track (`music_track` + continuous `music_offset`) OR one of the 10 procedural moods + chapter `variation` (`bgm_gain` default `0.16`, `duck_db` default `-14.5`):
-```json
-{
-  "duration": 42.5,
-  "music_track": "assets/music/act4_barricade_strings.wav",
-  "music_offset": 126.0,
-  "mood": "barricade_march",
-  "variation": 3,
-  "bgm_gain": 0.16,
-  "duck_db": -14.5,
-  "ambience": "evening_rain",
-  "sfx": [{"t": 1.2, "type": "church_bell", "gain": 0.45}]
-}
-```
+### Step 3 · Master Subtle Multi-Act Score, Ambience & Foley (`-14 LUFS`)
+Create `chapters/chXX/audio/cues.json` (see `templates/cues.example.json`; set `music_offset` = elapsed time inside the current Act's track) and master:
 ```bash
 "$PY" "$SKILL/scripts/ytb_book_cli.py" mix \
-  --cues chapters/chXX/audio/cues.json \
-  --voice chapters/chXX/audio/voice_vi.wav \
-  --out chapters/chXX/audio/final_mix.wav
+  --cues chapters/chXX/audio/cues.json --voice chapters/chXX/audio/voice_vi.wav \
+  --sfx-dir assets/sfx --out chapters/chXX/audio/final_mix.wav
 ```
 
-### Step 4 · Build Location Assets + Ensemble HTML5 Chapters, Automated QA & Low-RAM Render
-1. Prepare the full **12–18 location background suite** (`assets/` painterly plates OR full 5-layer hand-crafted Canvas `world.js` — zero lazy overlays!).
-2. Copy `scripts/literary_cast.js` into project root; stage principal actors (`drawLiteraryActor`) AND supporting groups (`drawSupportingEnsemble`) in every group/crowd scene.
-3. Validate with `readcheck.mjs`, render with **`concurrency=1` (or max `2` on ≥16 GB RAM desktops) + `nice -n 15`** (NEVER overlap Chromium rendering with FFmpeg assembly to prevent desktop OOM/freezes):
+### Step 4 · Author HTML5 Chapter, Pre-Render QA & Low-RAM Render
+Author `chXX.html` importing `./actor_engine.js`, `./scene_kit.js`, `./project_kit.js` (project copies). Run **both** QA gates, then render with `concurrency=1` (max 2 on ≥16 GB) + `nice -n 15`; **never overlap Chromium renders with FFmpeg assembly**:
 ```bash
 EXPLAINER=/home/sonnh/.gemini/config/plugins/explainer-video
+"$PY" "$SKILL/scripts/ytb_book_cli.py" qa \
+  --script chapters/chXX/script.json --cast cast.json \
+  --cues chapters/chXX/audio/cues.json --html chXX.html
 node "$EXPLAINER/core/render/readcheck.mjs" chXX.html --aspect 16:9 --samples 6
 nice -n 15 node "$EXPLAINER/core/render/render-video.mjs" chXX.html \
   --aspect 16:9 --fps 30 --duration <DURATION> \
-  --audio chapters/chXX/audio/final_mix.wav \
-  --out chapters/chXX/chapter.mp4
+  --audio chapters/chXX/audio/final_mix.wav --out chapters/chXX/chapter.mp4
 ```
-**Mandatory Visual QA Gate**: Extract PNG keyframe grids per Act via `ffmpeg` and verify:
-- Zero primitive-block actors, **zero bowling-pin crowd blobs**, **zero flat unshaded polygon/brick overlays** on recycled plates.
-- Authentic **3–7 character ensembles** in every group/battle/courtroom/tavern/wedding scene.
-- High location diversity (**12–18+ unique settings** across long-form films).
-- Neck-behind-collar layering, fine `1.2–1.55px` ink, smooth simplified lip-sync, gravity-locked props, zero prop duplication, auto-sized legible Intro Cards/plaques.
+**Mandatory Visual QA Gate** (keyframe PNG grid per Act via `ffmpeg`): checklist in `director-rules.md` §8 — natural poses, matched lighting & grounded shadows, 3–7 character ensembles, location diversity, fine `1.2–1.55px` ink, neck behind collar, gravity-locked props, legible Intro Plates, zero subtitles.
 
-### Step 5 · Assemble Full-Length Film (15–45 Min) & Final Stream Verification
-Assemble verified chapters sequentially using **lossless zero-RAM concat (`--xfade 0`, <50 MB RAM, finishes in seconds with zero re-encode loss)** — or optional RAM-safe 3-input chunked crossfade (`--xfade 0.35 --threads 4`):
+### Step 5 · Assemble Full-Length Film (15–45 Min) & Verify
 ```bash
 "$PY" "$SKILL/scripts/ytb_book_cli.py" assemble \
   --chapters chapters/ch01/chapter.mp4 chapters/ch02/chapter.mp4 ... \
-  --xfade 0 \
-  --out out/full_book_film.mp4
+  --xfade 0 --out out/full_book_film.mp4
 ```
-Verify final `1920x1080`, `30fps`, `48kHz stereo`, EBU R128 loudness (`-14 LUFS`, voice clearly dominating subtle music), and inspect keyframes across Act boundaries.
+`--xfade 0` = lossless zero-RAM concat (<50 MB, seconds). Use `--xfade 0.35 --threads 4` (RAM-safe chunked crossfade) only when needed. Verify `1920x1080`, `30fps`, `48kHz stereo`, `-14 LUFS / -1.5 dBTP`, natural foreign-name pronunciation, and shot variety across Act boundaries.
