@@ -1,0 +1,15 @@
+{
+  "model": "Lightricks/LTX-Video",
+  "clips": [
+    {
+      "image": "assets/plates/loc01_canal_night.png",
+      "out": "assets/clips/hook_canal_loop.mp4",
+      "prompt": "subtle 2D hand-inked gouache storybook animation, gentle mist drifting over glowing canal water, warm street lanterns flickering softly, slow camera push-in, preserve exact painterly ink linework",
+      "width": 768,
+      "height": 512,
+      "num_frames": 97,
+      "fps": 24,
+      "steps": 36
+    }
+  ]
+}

@@ -1467,6 +1467,179 @@ def cmd_slice_sheet(args):
         print(f"[ytb-book slice-sheet] Visual QA preview -> {preview_path}")
 
 
+def cmd_colab(args):
+    """Offload GPU-heavy stages (tts, images, music, i2v) to Google Colab A100/L4 via `colab` CLI."""
+    import glob as _glob
+    import shutil
+    import tarfile
+
+    colab_bin = shutil.which("colab")
+    if not colab_bin:
+        sys.exit("colab CLI not found. Install via `uv tool install google-colab-cli` and authenticate with `colab usage`.")
+
+    proj = os.path.abspath(args.project)
+    if not os.path.isdir(proj):
+        sys.exit(f"Project directory not found: {proj}")
+
+    worker_script = os.path.join(SKILL_DIR, "scripts", "colab_a100_worker.py")
+    if not os.path.exists(worker_script):
+        sys.exit(f"Missing worker script: {worker_script}")
+
+    img_manifest_rel = args.images_manifest or "assets/a100_images.json"
+    mus_manifest_rel = args.music_manifest or "assets/a100_music.json"
+    i2v_manifest_rel = args.i2v_manifest or "assets/a100_i2v.json"
+
+    requested = ["tts", "images", "music", "i2v"] if args.task == "all" else [args.task]
+    active_tasks = []
+    pack_paths = []  # (abs_path, arcname)
+
+    cast_abs = os.path.join(proj, "cast.json")
+    if os.path.exists(cast_abs):
+        pack_paths.append((cast_abs, "cast.json"))
+
+    if "tts" in requested:
+        scripts = sorted(_glob.glob(os.path.join(proj, "chapters", "*", "script.json")))
+        if scripts:
+            active_tasks.append("tts")
+            for sp in scripts:
+                pack_paths.append((sp, os.path.relpath(sp, proj)))
+        elif args.task == "tts":
+            sys.exit(f"No chapters/*/script.json found under {proj}")
+
+    if "images" in requested:
+        p = os.path.join(proj, img_manifest_rel)
+        if os.path.exists(p):
+            active_tasks.append("images")
+            pack_paths.append((p, img_manifest_rel))
+        elif args.task == "images":
+            sys.exit(f"Images manifest not found: {p}")
+
+    if "music" in requested:
+        p = os.path.join(proj, mus_manifest_rel)
+        if os.path.exists(p):
+            active_tasks.append("music")
+            pack_paths.append((p, mus_manifest_rel))
+        elif args.task == "music":
+            sys.exit(f"Music manifest not found: {p}")
+
+    if "i2v" in requested:
+        p = os.path.join(proj, i2v_manifest_rel)
+        if os.path.exists(p):
+            active_tasks.append("i2v")
+            pack_paths.append((p, i2v_manifest_rel))
+            with open(p, "r", encoding="utf-8") as f:
+                i2v_spec = json.load(f)
+            for cl in i2v_spec.get("clips", []):
+                im_rel = cl.get("image")
+                if im_rel:
+                    im_abs = os.path.join(proj, im_rel)
+                    if not os.path.exists(im_abs):
+                        sys.exit(f"I2V source image missing: {im_abs}")
+                    pack_paths.append((im_abs, im_rel))
+        elif args.task == "i2v":
+            sys.exit(f"I2V manifest not found: {p}")
+
+    if not active_tasks:
+        sys.exit(f"Nothing to run for --task {args.task} in {proj} (no matching scripts or manifests found).")
+
+    tmp_dir = tempfile.mkdtemp(prefix="ytb_colab_")
+    local_in_tar = os.path.join(tmp_dir, "in_ytb.tar.gz")
+    local_cfg = os.path.join(tmp_dir, "job_config.json")
+    local_out_tar = os.path.join(tmp_dir, "out_ytb.tar.gz")
+
+    seen = set()
+    with tarfile.open(local_in_tar, "w:gz") as tf:
+        for abs_p, arc in pack_paths:
+            if arc not in seen:
+                tf.add(abs_p, arcname=arc)
+                seen.add(arc)
+
+    job_cfg = {
+        "tasks": active_tasks,
+        "input_tar": "/content/in_ytb.tar.gz",
+        "output_tar": "/content/out_ytb.tar.gz",
+        "voice": args.voice,
+        "images_manifest": img_manifest_rel,
+        "music_manifest": mus_manifest_rel,
+        "i2v_manifest": i2v_manifest_rel,
+        "hf_token": args.hf_token or os.environ.get("HF_TOKEN"),
+    }
+    with open(local_cfg, "w", encoding="utf-8") as f:
+        json.dump(job_cfg, f, ensure_ascii=False, indent=2)
+
+    print(json.dumps({
+        "project": proj,
+        "tasks": active_tasks,
+        "files_packed": len(seen),
+        "gpu": args.gpu,
+        "fallback_gpu": args.fallback_gpu,
+        "session": args.session,
+        "dry_run": args.dry_run,
+    }, ensure_ascii=False, indent=2))
+
+    if args.dry_run:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+        return
+
+    base_cmd = [colab_bin]
+    if args.public_api:
+        base_cmd.append("--public-api")
+
+    session = args.session
+    created_session = False
+
+    def _provision(gpu_name: str) -> bool:
+        cmd = [*base_cmd, "new", "-s", session, "--gpu", gpu_name]
+        if args.high_mem and gpu_name in ("A100", "T4"):
+            cmd.append("--high-mem")
+        print(f"[ytb-book colab] Provisioning {gpu_name} session '{session}' (timeout={args.alloc_timeout}s)...", flush=True)
+        try:
+            r = subprocess.run(cmd, timeout=args.alloc_timeout)
+            return r.returncode == 0
+        except subprocess.TimeoutExpired:
+            print(f"[ytb-book colab] {gpu_name} allocation timed out after {args.alloc_timeout}s.", flush=True)
+            subprocess.run([*base_cmd, "stop", "-s", session], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return False
+
+    try:
+        # Reuse session if already alive, else provision GPU (with optional fallback)
+        st = subprocess.run([*base_cmd, "status", "-s", session], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if st.returncode != 0:
+            ok = _provision(args.gpu)
+            if not ok and args.fallback_gpu and args.fallback_gpu.lower() != "none":
+                for fb in [g.strip() for g in args.fallback_gpu.split(",") if g.strip() and g.strip() != args.gpu]:
+                    print(f"[ytb-book colab] Falling back to {fb}...", flush=True)
+                    ok = _provision(fb)
+                    if ok:
+                        break
+            if not ok:
+                sys.exit("Failed to allocate Colab GPU runtime. Check `colab usage` or try again / pass --gpu L4.")
+            created_session = True
+
+        print("[ytb-book colab] Uploading job bundle...", flush=True)
+        subprocess.run([*base_cmd, "upload", "-s", session, local_in_tar, "/content/in_ytb.tar.gz"], check=True)
+        subprocess.run([*base_cmd, "upload", "-s", session, local_cfg, "/content/job_config.json"], check=True)
+
+        print(f"[ytb-book colab] Executing remote worker for tasks={active_tasks}...", flush=True)
+        subprocess.run([*base_cmd, "exec", "-s", session, "-f", worker_script], check=True)
+
+        print("[ytb-book colab] Downloading outputs...", flush=True)
+        subprocess.run([*base_cmd, "download", "-s", session, "/content/out_ytb.tar.gz", local_out_tar], check=True)
+
+        with tarfile.open(local_out_tar, "r:gz") as tf:
+            members = tf.getmembers()
+            for m in members:
+                if os.path.isabs(m.name) or ".." in m.name.split("/"):
+                    raise ValueError(f"Unsafe archive path: {m.name}")
+            tf.extractall(proj)
+        print(f"[ytb-book colab] Extracted {len(members)} file(s) into {proj}", flush=True)
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+        if created_session and not args.keep:
+            print(f"[ytb-book colab] Stopping session '{session}' to save compute units...", flush=True)
+            subprocess.run([*base_cmd, "stop", "-s", session], check=False)
+
+
 def cmd_qa(args):
     report = run_chapter_qa(args.script, args.html, args.cast, args.cues)
     print(json.dumps(report, ensure_ascii=False, indent=2))
@@ -1475,7 +1648,7 @@ def cmd_qa(args):
 
 
 def main():
-    p = argparse.ArgumentParser(prog="ytb_book_cli.py", description="ytb-book v4.5 studio pipeline CLI")
+    p = argparse.ArgumentParser(prog="ytb_book_cli.py", description="ytb-book v4.6 studio pipeline CLI (Local + Colab A100)")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     pi = sub.add_parser("init", help="Scaffold a new self-contained book project (engine copies + empty cast.json + project_kit.js)")
@@ -1530,6 +1703,24 @@ def main():
     ps.add_argument("--cell-inset", type=float, default=0.015, help="Fraction to trim inside each grid cell edge in grid mode (default: 0.015)")
     ps.add_argument("--out-dir", required=True, help="Output directory for <pose>.png files and manifest.json")
     ps.set_defaults(func=cmd_slice_sheet)
+
+    pc = sub.add_parser("colab", help="Offload GPU-heavy stages (tts, images, music, i2v, all) to Google Colab A100/L4 via `colab` CLI")
+    pc.add_argument("--project", default=".", help="Book project root directory (default: current directory)")
+    pc.add_argument("--task", choices=["tts", "images", "music", "i2v", "all"], required=True, help="Stage(s) to run on Colab GPU")
+    pc.add_argument("--gpu", choices=["A100", "L4", "T4", "G4", "H100"], default="A100", help="Primary Colab GPU (default: A100)")
+    pc.add_argument("--fallback-gpu", default="L4", help="Fallback GPU if primary times out/503 (default: L4; pass 'none' to disable)")
+    pc.add_argument("--high-mem", action="store_true", help="Request high-RAM machine shape when supported (A100/T4)")
+    pc.add_argument("--public-api", action="store_true", help="Pass --public-api to colab CLI")
+    pc.add_argument("--session", default="ytb-a100", help="Colab session name (default: ytb-a100)")
+    pc.add_argument("--alloc-timeout", type=int, default=90, help="Seconds to wait for GPU allocation before fallback (default: 90)")
+    pc.add_argument("--keep", action="store_true", help="Keep Colab session alive after completion (default: auto-stop to save compute units)")
+    pc.add_argument("--voice", default=None, help="Override VieNeu voice preset for batch TTS")
+    pc.add_argument("--images-manifest", default=None, help="Relative path to images manifest (default: assets/a100_images.json)")
+    pc.add_argument("--music-manifest", default=None, help="Relative path to music manifest (default: assets/a100_music.json)")
+    pc.add_argument("--i2v-manifest", default=None, help="Relative path to I2V manifest (default: assets/a100_i2v.json)")
+    pc.add_argument("--hf-token", default=None, help="Optional Hugging Face token for gated models like FLUX.1-dev")
+    pc.add_argument("--dry-run", action="store_true", help="Validate & pack inputs locally without allocating a Colab VM")
+    pc.set_defaults(func=cmd_colab)
 
     args = p.parse_args()
     args.func(args)

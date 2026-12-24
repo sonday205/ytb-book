@@ -12,10 +12,12 @@ description: >-
   actors (`actor_engine.js`, 16 generic archetypes, 17 semantic `POSE_PRESETS`, 7 `LIGHTING_PRESETS`),
   cinematic camera & storybook overlays (`scene_kit.js`), VieNeu-TTS v3 Turbo ("Xuân Vĩnh") with
   Vietnamese `pronunciation_map` + 30fps lip-sync, cinema-ducked multi-Act music + external/DSP
-  Foley (`-14 LUFS`), automated pre-render QA (`qa`), and desktop-safe lossless FFmpeg assembly.
+  Foley (`-14 LUFS`), Google Colab A100/L4 GPU batch acceleration (`colab` subcommand for
+  CUDA VieNeu-TTS, FLUX/SDXL plates & sprite sheets, MusicGen per-Act scores, and LTX-Video I2V),
+  automated pre-render QA (`qa`), and desktop-safe lossless FFmpeg assembly.
 ---
 
-# `ytb-book` v4.5 — Multi-Genre Vietnamese Animated Book Storytelling & Analysis Studio
+# `ytb-book` v4.6 — Multi-Genre Vietnamese Animated Book Storytelling & Analysis Studio (Local + Colab A100)
 
 Produce broadcast-grade **1080p @ 30fps H.264 MP4** Vietnamese animated book videos (30s hooks / 9:16 Shorts to **flexible 15–45 minute 16:9 films**) for **any book** — with **zero built-in book casts**, **Hybrid Sprite 2.5D hand-inked storybook characters** (8–12 poses + smooth elastic motion), **scene-graded Canvas 2.5D stages**, **3-shot cinematic framing**, **natural Vietnamese pronunciation of foreign names**, and **voice-first `-14 LUFS` audio**.
 
@@ -23,10 +25,11 @@ Produce broadcast-grade **1080p @ 30fps H.264 MP4** Vietnamese animated book vid
 - **`explainer-video` skill** (`/home/sonnh/.gemini/config/plugins/explainer-video`): Deterministic HTML5 Canvas stage (`ExplainerStage`, `motion.js`), automated QA (`core/render/readcheck.mjs`), headless 1080p MP4 renderer (`core/render/render-video.mjs`).
 - **VieNeu-TTS v3 Turbo (`vieneu`)**: Local Vietnamese 48kHz TTS (`/home/sonnh/Documents/test_iq/.venv/bin/python`, `vieneu`, `soundfile`, `scipy`, `numpy`, `pillow`).
 - **Optional Assets**: `image-generator` (Nano Banana) for 4×3 character sprite sheets + cohesive 12–18 plate location suites; `gemini-api-cli` / Lyria or CC0 orchestral tracks for per-Act soundtracks; real Foley `.wav` in `<project>/assets/sfx/`.
+- **Google Colab Pro (`google-colab-cli` / `colab` + `colab-operator` skill):** Optional **A100 / L4 GPU acceleration** for batch VieNeu-TTS CUDA, FLUX/SDXL plates & sprite sheets, MusicGen per-Act tracks, and LTX-Video I2V hero clips (`references/colab-a100-pipeline.md`).
 - **FFmpeg & FFprobe**: `-14 LUFS` EBU R128 mastering, keyframe QA extraction, zero-RAM lossless concat.
 
 ## Non-Negotiable Creative & Craft Rules
-Read [references/script-craft.md](./references/script-craft.md), [references/director-rules.md](./references/director-rules.md), [references/character-system.md](./references/character-system.md), and [references/storybook-sprite-pipeline.md](./references/storybook-sprite-pipeline.md) before authoring scripts or scenes.
+Read [references/script-craft.md](./references/script-craft.md), [references/director-rules.md](./references/director-rules.md), [references/character-system.md](./references/character-system.md), [references/storybook-sprite-pipeline.md](./references/storybook-sprite-pipeline.md), and [references/colab-a100-pipeline.md](./references/colab-a100-pipeline.md) before authoring scripts or scenes.
 
 1. **Automatic 2-Mode Book Classification & Flexible Runtime (15–45 Min)**:
    - **`STORY` (`90/10`)** — Novels, classics, epics, sci-fi, mysteries: **90% continuous story narration** + **10% subtle emotional/thematic resonance** (climax beats + 1–2 min closing).
@@ -67,29 +70,39 @@ cd <book_slug>   # all following paths are relative to the project folder
 ### Step 1 · 60s Blueprint, `cast.json` & Chapter `script.json`
 Present the **60-Second Executive Blueprint** (Mode, Runtime, Tone/Style, fresh Character roster + pronunciation table, 12–18 Location list, Per-Act Music plan, 5-Act map, verbatim 30s Hook). Once approved: fill `cast.json`, write chapters, run Pass-2 Editorial QA, save `chapters/chXX/script.json` (see `templates/script.example.json`, with per-segment `stage_cue`).
 
-### Step 2 · Slice & Align Character Sprite Sheets (for `"sprite"` / `"hybrid"` Roles)
-Generate 4×2 or 4×3 hand-inked pose sheets (see `references/storybook-sprite-pipeline.md`), then slice, remove background while keeping thick dark ink outlines & interior whites intact, align boots, and visually inspect `preview_contact_sheet.png`:
+### Step 2 · GPU Batch Offload on Colab A100 (Optional — 10×–25× Faster for Long-Form Films)
+For 15–45 minute films (25–68 chapters), prepare `chapters/ch*/script.json`, `cast.json`, and optional `assets/a100_{images,music,i2v}.json` locally first, then run **all GPU-heavy stages in ONE A100 boot** (auto-stops VM immediately when finished to save Colab Pro compute units; automatically falls back to `L4` if A100 is temporarily 503):
+```bash
+colab usage   # check compute-unit balance first
+"$PY" "$SKILL/scripts/ytb_book_cli.py" colab \
+  --project . --task all --gpu A100 --fallback-gpu L4
+```
+*Hardware rule (`references/colab-a100-pipeline.md`):* Use **A100** for batch `tts` (CUDA), `images` (FLUX/SDXL), `music` (MusicGen), and `i2v` (LTX-Video). Do **NOT** use A100 for FFmpeg encoding (A100 has 0 NVENC engines) — keep `slice-sheet`, `mix`, `qa`, `assemble` local, or use **Colab L4** for parallel HTML5 rendering.
+
+### Step 3 · Slice & Align Character Sprite Sheets (for `"sprite"` / `"hybrid"` Roles)
+Generate 4×2 or 4×3 hand-inked pose sheets (via Step 2 A100 `images` or `image-generator`; see `references/storybook-sprite-pipeline.md`), then slice, remove background while keeping thick dark ink outlines & interior whites intact, align boots, and visually inspect `preview_contact_sheet.png`:
 ```bash
 "$PY" "$SKILL/scripts/ytb_book_cli.py" slice-sheet \
   --image raw_sheets/hero_12poses.png --role hero \
   --mode auto --cols 4 --rows 3 --out-dir assets/sprites/hero
 ```
 
-### Step 3 · Audio-First TTS (`Xuân Vĩnh`) + Pronunciation Map + 30fps Lip-Sync
+### Step 4 · Audio-First TTS (`Xuân Vĩnh`) — Local Single-Chapter Fallback
+*(Skip if Step 2 `--task tts`/`all` already generated all `chapters/chXX/audio/` on Colab A100!)*
 ```bash
 "$PY" "$SKILL/scripts/ytb_book_cli.py" tts \
   --script chapters/chXX/script.json --glossary cast.json --out-dir chapters/chXX/audio
 ```
 
-### Step 4 · Master Subtle Multi-Act Score, Ambience & Foley (`-14 LUFS`)
-Create `chapters/chXX/audio/cues.json` (see `templates/cues.example.json`; set `music_offset` = elapsed time inside the current Act's track) and master:
+### Step 5 · Master Subtle Multi-Act Score, Ambience & Foley (`-14 LUFS`, Local)
+Create `chapters/chXX/audio/cues.json` (see `templates/cues.example.json`; point `music_track` to the A100-generated `assets/music/act*.wav` and set incremental `music_offset`) and master:
 ```bash
 "$PY" "$SKILL/scripts/ytb_book_cli.py" mix \
   --cues chapters/chXX/audio/cues.json --voice chapters/chXX/audio/voice_vi.wav \
   --sfx-dir assets/sfx --out chapters/chXX/audio/final_mix.wav
 ```
 
-### Step 5 · Author HTML5 Chapter, Pre-Render QA & Low-RAM Render
+### Step 6 · Author HTML5 Chapter, Pre-Render QA & Low-RAM Render
 Author `chXX.html` importing `./actor_engine.js`, `./sprite_actor.js`, `./scene_kit.js`, `./project_kit.js` (project copies). Run **both** QA gates, then render with `concurrency=1` (max 2 on ≥16 GB) + `nice -n 15`; **never overlap Chromium renders with FFmpeg assembly**:
 ```bash
 EXPLAINER=/home/sonnh/.gemini/config/plugins/explainer-video
@@ -103,7 +116,7 @@ nice -n 15 node "$EXPLAINER/core/render/render-video.mjs" chXX.html \
 ```
 **Mandatory Visual QA Gate** (keyframe PNG grid per Act via `ffmpeg`): checklist in `director-rules.md` §8 — natural poses, silhouette-matched lighting & grounded shadows, 3–7 character ensembles, location diversity, 2D style consistency, legible Intro Plates, zero subtitles.
 
-### Step 6 · Assemble Full-Length Film (15–45 Min) & Verify
+### Step 7 · Assemble Full-Length Film (15–45 Min, Local) & Verify
 ```bash
 "$PY" "$SKILL/scripts/ytb_book_cli.py" assemble \
   --chapters chapters/ch01/chapter.mp4 chapters/ch02/chapter.mp4 ... \

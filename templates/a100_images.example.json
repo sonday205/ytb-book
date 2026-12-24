@@ -1,0 +1,31 @@
+{
+  "model": "black-forest-labs/FLUX.1-schnell",
+  "steps": 4,
+  "guidance_scale": 0.0,
+  "seed": 1832,
+  "upscale_1080p": true,
+  "style_anchor": "2D indie storybook background illustration matching hand-inked gouache animation, thick hand-drawn dark ink outlines (3px feel), stylized architectural silhouettes with warm glowing yellow windows, subtle distressed paper and gouache grain texture (NOT photorealistic, NOT 3D render). Palette: deep midnight indigo (#162033), warm lantern gold (#E8B454), weathered brick brown (#5C3D2E), muted parchment (#EAE0CC). Composition: 16:9 widescreen empty stage with clean lower-third floor/road plane, zero people, zero characters, zero text, zero watermarks.",
+  "sprite_anchor": "2D indie storybook character sprite sheet, 4 columns by 3 rows grid (12 evenly spaced full-body poses of the EXACT SAME character), thick hand-drawn dark-brown ink outlines (3.5px weight), bold cel-shaded shadows, textured gouache paper fill (NOT 3D, NOT photorealistic, NOT anime). STRICT: pure solid flat white background (#FFFFFF), zero floor shadows, zero grid lines, zero text labels.",
+  "plates": [
+    {
+      "out": "assets/plates/loc01_canal_night.png",
+      "prompt": "Scene: quiet stone bridge over a misty European canal at night, wrought-iron street lamps glowing warm amber on left and right edges, empty cobblestone foreground.",
+      "width": 1344,
+      "height": 768
+    },
+    {
+      "out": "assets/plates/loc02_study_candlelight.png",
+      "prompt": "Scene: cozy 19th-century wooden study with tall bookshelves, glowing desk candle, rain-streaked arched window in background, uncluttered wooden floor in lower third.",
+      "width": 1344,
+      "height": 768
+    }
+  ],
+  "sprite_sheets": [
+    {
+      "out": "raw_sheets/hero_12poses.png",
+      "prompt": "Character: young 19th-century dreamer in worn charcoal greatcoat, beige scarf, messy dark-brown hair, kind expressive eyes. Poses left-to-right top-to-bottom: idle relaxed, warm smile hand on chest, speaking gesture, waving hello, sad slumped posture, wiping tears, shocked expression, holding antique lantern, protective arms wide, celebrating arms raised, walking left foot forward, walking right foot forward.",
+      "width": 1408,
+      "height": 1056
+    }
+  ]
+}
