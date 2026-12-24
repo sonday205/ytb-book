@@ -1084,11 +1084,11 @@ def cmd_init(args):
     if os.path.exists(cast_path) and not args.force:
         sys.exit(f"init: {cast_path} already exists (use --force to refresh engine files only)")
 
-    for sub in ("chapters", "assets/plates", "assets/music", "assets/sfx", "out"):
+    for sub in ("chapters", "assets/plates", "assets/sprites", "assets/music", "assets/sfx", "out"):
         os.makedirs(os.path.join(proj, sub), exist_ok=True)
 
     # Generic engine files are copied (not imported from the skill) so each project is frozen & portable
-    for fn in ("actor_engine.js", "scene_kit.js", "literary_cast.js"):
+    for fn in ("actor_engine.js", "sprite_actor.js", "scene_kit.js", "literary_cast.js"):
         shutil.copy2(os.path.join(SKILL_DIR, "scripts", fn), os.path.join(proj, fn))
 
     if not os.path.exists(cast_path):
@@ -1116,6 +1116,357 @@ def cmd_init(args):
     }, ensure_ascii=False, indent=2))
 
 
+# ============================================================
+# Hybrid Sprite 2.5D Sheet Slicer & Foot-Anchor Aligner (`slice-sheet`)
+# ============================================================
+DEFAULT_SPRITE_POSES = [
+    "idle", "smile_warm", "speak_gesture", "wave_greet",
+    "sad_slump", "cry_wipe", "shocked", "hold_prop",
+    "protect_wide", "celebrate_joy", "walk_a", "walk_b",
+]
+
+
+def _border_flood_bg_mask(rgb_arr, tol: float):
+    """Return boolean mask of outer background pixels connected to borders.
+    Preserves interior whites (eyes, shirt collars, letters) bounded by dark ink outlines."""
+    from collections import deque
+
+    h, w, _ = rgb_arr.shape
+    corners = np.array([
+        rgb_arr[0, 0], rgb_arr[0, w - 1],
+        rgb_arr[h - 1, 0], rgb_arr[h - 1, w - 1],
+    ], dtype=np.float32)
+    bg_rgb = np.median(corners, axis=0)
+    dist = np.linalg.norm(rgb_arr.astype(np.float32) - bg_rgb[None, None, :], axis=2)
+    candidate = dist <= float(tol)
+
+    try:
+        from scipy.ndimage import label as _cc_label
+        labeled, _ = _cc_label(candidate)
+        border_labels = set(np.unique(labeled[0, :]).tolist())
+        border_labels.update(np.unique(labeled[h - 1, :]).tolist())
+        border_labels.update(np.unique(labeled[:, 0]).tolist())
+        border_labels.update(np.unique(labeled[:, w - 1]).tolist())
+        border_labels.discard(0)
+        if not border_labels:
+            return np.zeros((h, w), dtype=bool), dist
+        return np.isin(labeled, list(border_labels)), dist
+    except Exception:
+        pass
+
+    bg_mask = np.zeros((h, w), dtype=bool)
+    q = deque()
+    for x in range(w):
+        if candidate[0, x]:
+            bg_mask[0, x] = True
+            q.append((0, x))
+        if candidate[h - 1, x] and not bg_mask[h - 1, x]:
+            bg_mask[h - 1, x] = True
+            q.append((h - 1, x))
+    for y in range(1, h - 1):
+        if candidate[y, 0] and not bg_mask[y, 0]:
+            bg_mask[y, 0] = True
+            q.append((y, 0))
+        if candidate[y, w - 1] and not bg_mask[y, w - 1]:
+            bg_mask[y, w - 1] = True
+            q.append((y, w - 1))
+
+    while q:
+        cy, cx = q.popleft()
+        if cy > 0 and candidate[cy - 1, cx] and not bg_mask[cy - 1, cx]:
+            bg_mask[cy - 1, cx] = True
+            q.append((cy - 1, cx))
+        if cy + 1 < h and candidate[cy + 1, cx] and not bg_mask[cy + 1, cx]:
+            bg_mask[cy + 1, cx] = True
+            q.append((cy + 1, cx))
+        if cx > 0 and candidate[cy, cx - 1] and not bg_mask[cy, cx - 1]:
+            bg_mask[cy, cx - 1] = True
+            q.append((cy, cx - 1))
+        if cx + 1 < w and candidate[cy, cx + 1] and not bg_mask[cy, cx + 1]:
+            bg_mask[cy, cx + 1] = True
+            q.append((cy, cx + 1))
+
+    return bg_mask, dist
+
+
+def _remove_cell_background(cell_img, tol: float):
+    """Remove border-connected solid background with 1px soft halo feathering."""
+    from PIL import Image
+
+    rgba = np.array(cell_img.convert("RGBA"), dtype=np.uint8)
+    rgb = rgba[:, :, :3]
+    alpha = rgba[:, :, 3].copy()
+
+    bg_mask, dist = _border_flood_bg_mask(rgb, tol)
+    alpha[bg_mask] = 0
+
+    padded = np.pad(bg_mask, 1, mode="constant", constant_values=False)
+    touches_bg = (
+        padded[:-2, 1:-1] | padded[2:, 1:-1] |
+        padded[1:-1, :-2] | padded[1:-1, 2:]
+    ) & (~bg_mask)
+    soft_zone = touches_bg & (dist < tol * 1.65)
+    if np.any(soft_zone):
+        ramp = np.clip((dist[soft_zone] - tol * 0.85) / max(tol * 0.80, 1.0), 0.0, 1.0)
+        alpha[soft_zone] = np.minimum(alpha[soft_zone], (ramp * 255.0).astype(np.uint8))
+
+    rgba[:, :, 3] = alpha
+    return Image.fromarray(rgba, mode="RGBA")
+
+
+def _connected_component_boxes(fg_mask):
+    """Return list of (x0, y0, x1, y1, area) bounding boxes for foreground islands."""
+    h, w = fg_mask.shape
+    try:
+        from scipy.ndimage import label as _cc_label, find_objects as _find_objects
+        labeled, n = _cc_label(fg_mask)
+        slices = _find_objects(labeled)
+        boxes = []
+        for idx, sl in enumerate(slices, start=1):
+            if sl is None:
+                continue
+            ys, xs = sl
+            sub = labeled[ys, xs] == idx
+            area = int(np.sum(sub))
+            boxes.append([int(xs.start), int(ys.start), int(xs.stop), int(ys.stop), area])
+        return boxes
+    except Exception:
+        pass
+
+    # Pure-Python BFS fallback on 2x downsampled mask if huge
+    step = 2 if (h * w) > 600_000 else 1
+    small = fg_mask[::step, ::step]
+    sh, sw = small.shape
+    visited = np.zeros((sh, sw), dtype=bool)
+    from collections import deque
+    boxes = []
+    for y in range(sh):
+        for x in range(sw):
+            if small[y, x] and not visited[y, x]:
+                q = deque([(y, x)])
+                visited[y, x] = True
+                x0 = x1 = x
+                y0 = y1 = y
+                area = 0
+                while q:
+                    cy, cx = q.popleft()
+                    area += 1
+                    if cx < x0: x0 = cx
+                    if cx > x1: x1 = cx
+                    if cy < y0: y0 = cy
+                    if cy > y1: y1 = cy
+                    for ny, nx in ((cy - 1, cx), (cy + 1, cx), (cy, cx - 1), (cy, cx + 1)):
+                        if 0 <= ny < sh and 0 <= nx < sw and small[ny, nx] and not visited[ny, nx]:
+                            visited[ny, nx] = True
+                            q.append((ny, nx))
+                boxes.append([x0 * step, y0 * step, min(w, (x1 + 1) * step), min(h, (y1 + 1) * step), area * step * step])
+    return boxes
+
+
+def _extract_auto_sprites(sheet_img, tol: float, expected_rows: int):
+    """Detect independent character blobs without rigid grid lines (prevents clipped outstretched arms/props)."""
+    clean_full = _remove_cell_background(sheet_img, tol)
+    arr = np.array(clean_full)
+    fg = arr[:, :, 3] > 18
+    sh, sw = fg.shape
+    boxes = _connected_component_boxes(fg)
+    if not boxes:
+        return []
+
+    # Separate major character bodies from small detached fragments (e.g., floating hat/prop)
+    min_body_area = max(120, int(sh * sw * 0.004))
+    majors = [b for b in boxes if b[4] >= min_body_area]
+    minors = [b for b in boxes if 25 <= b[4] < min_body_area]
+    if not majors:
+        majors = sorted(boxes, key=lambda b: b[4], reverse=True)[:12]
+
+    # Merge nearby minor islands into their closest major body box
+    for mb in minors:
+        mcx = 0.5 * (mb[0] + mb[2])
+        mcy = 0.5 * (mb[1] + mb[3])
+        best_i = None
+        best_d = 1e9
+        for i, b in enumerate(majors):
+            dx = max(b[0] - mcx, 0, mcx - b[2])
+            dy = max(b[1] - mcy, 0, mcy - b[3])
+            d = (dx * dx + dy * dy) ** 0.5
+            max_reach = 0.25 * max(b[2] - b[0], b[3] - b[1])
+            if d < max_reach and d < best_d:
+                best_d = d
+                best_i = i
+        if best_i is not None:
+            b = majors[best_i]
+            b[0] = min(b[0], mb[0])
+            b[1] = min(b[1], mb[1])
+            b[2] = max(b[2], mb[2])
+            b[3] = max(b[3], mb[3])
+            b[4] += mb[4]
+
+    # Sort into natural reading order (cluster into rows by vertical center, then left-to-right)
+    majors.sort(key=lambda b: 0.5 * (b[1] + b[3]))
+    row_thresh = (sh / max(1, expected_rows)) * 0.45
+    row_groups = []
+    for b in majors:
+        cy = 0.5 * (b[1] + b[3])
+        if not row_groups or abs(cy - row_groups[-1]["cy"]) > row_thresh:
+            row_groups.append({"cy": cy, "items": [b]})
+        else:
+            row_groups[-1]["items"].append(b)
+    ordered = []
+    for rg in row_groups:
+        rg["items"].sort(key=lambda b: 0.5 * (b[0] + b[2]))
+        ordered.extend(rg["items"])
+
+    return [clean_full.crop((b[0], b[1], b[2], b[3])) for b in ordered]
+
+
+def _save_sprite_preview_sheet(out_dir: str, canvases: list, anchor_y: float):
+    """Save a quick-QA contact sheet showing all aligned poses + cyan boot baseline."""
+    from PIL import Image, ImageDraw
+
+    if not canvases:
+        return None
+    n = len(canvases)
+    cols = min(4, n)
+    rows = (n + cols - 1) // cols
+    tw, th = 260, 320
+    pad = 16
+    sheet_w = cols * tw + (cols + 1) * pad
+    sheet_h = rows * th + (rows + 1) * pad
+    preview = Image.new("RGB", (sheet_w, sheet_h), (24, 30, 42))
+    draw = ImageDraw.Draw(preview)
+
+    for idx, (name, rgba_im) in enumerate(canvases):
+        r = idx // cols
+        c = idx % cols
+        ox = pad + c * (tw + pad)
+        oy = pad + r * (th + pad)
+        # Subtle card backdrop
+        draw.rectangle([ox, oy, ox + tw, oy + th], fill=(38, 46, 62), outline=(72, 84, 108), width=2)
+        # Fit sprite into card leaving 28px at bottom for label
+        avail_w = tw - 16
+        avail_h = th - 36
+        scale = min(avail_w / max(1, rgba_im.width), avail_h / max(1, rgba_im.height))
+        nw = max(1, int(round(rgba_im.width * scale)))
+        nh = max(1, int(round(rgba_im.height * scale)))
+        thumb = rgba_im.resize((nw, nh), Image.Resampling.LANCZOS)
+        px = ox + (tw - nw) // 2
+        py = oy + 6 + (avail_h - nh) // 2
+        preview.paste(thumb, (px, py), thumb)
+
+        # Cyan foot-anchor baseline for instant alignment QA
+        base_line_y = py + int(round(nh * anchor_y))
+        draw.line([(ox + 8, base_line_y), (ox + tw - 8, base_line_y)], fill=(80, 220, 240), width=2)
+        draw.text((ox + 10, oy + th - 22), f"{idx + 1}. {name}", fill=(235, 230, 218))
+
+    out_path = os.path.join(out_dir, "preview_contact_sheet.png")
+    preview.save(out_path)
+    return out_path
+
+
+def cmd_slice_sheet(args):
+    try:
+        from PIL import Image
+    except ImportError:
+        sys.exit("Pillow is required for `slice-sheet`. Install via `pip install pillow`.")
+    if np is None:
+        sys.exit("numpy is required for `slice-sheet`. Install via `pip install numpy`.")
+
+    cols = max(1, int(args.cols))
+    rows = max(1, int(args.rows))
+    total = cols * rows
+    tol = float(args.tolerance)
+    target_h = max(128, int(args.height))
+    anchor_y = float(args.anchor_y)
+    pad_frac = float(args.cell_inset)
+    mode = args.mode
+
+    if args.names:
+        pose_names = [n.strip() for n in args.names.split(",") if n.strip()]
+    else:
+        pose_names = list(DEFAULT_SPRITE_POSES[:total])
+
+    sheet = Image.open(args.image).convert("RGBA")
+    sw, sh = sheet.size
+
+    cropped_poses = []
+    if mode == "auto":
+        blobs = _extract_auto_sprites(sheet, tol, expected_rows=rows)
+        while len(pose_names) < len(blobs):
+            pose_names.append(f"pose_{len(pose_names) + 1}")
+        for idx, tight in enumerate(blobs):
+            cropped_poses.append((pose_names[idx], tight))
+    else:
+        while len(pose_names) < total:
+            pose_names.append(f"pose_{len(pose_names) + 1}")
+        cell_w = sw / cols
+        cell_h = sh / rows
+        for idx in range(total):
+            r = idx // cols
+            c = idx % cols
+            x0 = int(round(c * cell_w + cell_w * pad_frac))
+            y0 = int(round(r * cell_h + cell_h * pad_frac))
+            x1 = int(round((c + 1) * cell_w - cell_w * pad_frac))
+            y1 = int(round((r + 1) * cell_h - cell_h * pad_frac))
+            cell = sheet.crop((x0, y0, x1, y1))
+            clean = _remove_cell_background(cell, tol)
+
+            alpha_arr = np.array(clean)[:, :, 3]
+            ys, xs = np.where(alpha_arr > 18)
+            if len(xs) == 0 or len(ys) == 0:
+                continue
+            bx0, bx1 = int(xs.min()), int(xs.max()) + 1
+            by0, by1 = int(ys.min()), int(ys.max()) + 1
+            tight = clean.crop((bx0, by0, bx1, by1))
+            cropped_poses.append((pose_names[idx], tight))
+
+    if not cropped_poses:
+        sys.exit("No visible sprites found in sheet. Try lowering --tolerance or switching --mode.")
+
+    char_h = int(round(target_h * 0.90))
+    scaled = []
+    max_w = 0
+    for name, im in cropped_poses:
+        scale = char_h / max(1, im.height)
+        nw = max(1, int(round(im.width * scale)))
+        nh = max(1, int(round(im.height * scale)))
+        res = im.resize((nw, nh), Image.Resampling.LANCZOS)
+        max_w = max(max_w, nw)
+        scaled.append((name, res))
+
+    canvas_w = int(round(max_w * 1.12))
+    canvas_h = target_h
+    foot_y = int(round(canvas_h * anchor_y))
+
+    os.makedirs(args.out_dir, exist_ok=True)
+    poses_manifest = {}
+    saved_canvases = []
+    for name, res in scaled:
+        canvas = Image.new("RGBA", (canvas_w, canvas_h), (0, 0, 0, 0))
+        paste_x = (canvas_w - res.width) // 2
+        paste_y = max(0, foot_y - res.height)
+        canvas.alpha_composite(res, (paste_x, paste_y))
+        fname = f"{name}.png"
+        canvas.save(os.path.join(args.out_dir, fname))
+        poses_manifest[name] = fname
+        saved_canvases.append((name, canvas))
+
+    manifest = {
+        "role": args.role,
+        "anchorY": anchor_y,
+        "cellSize": [canvas_w, canvas_h],
+        "poses": poses_manifest,
+    }
+    manifest_path = os.path.join(args.out_dir, "manifest.json")
+    with open(manifest_path, "w", encoding="utf-8") as f:
+        json.dump(manifest, f, ensure_ascii=False, indent=2)
+
+    preview_path = _save_sprite_preview_sheet(args.out_dir, saved_canvases, anchor_y)
+    print(f"[ytb-book slice-sheet:{mode}] Extracted {len(poses_manifest)} foot-aligned sprites ({canvas_w}x{canvas_h}) -> {manifest_path}")
+    if preview_path:
+        print(f"[ytb-book slice-sheet] Visual QA preview -> {preview_path}")
+
+
 def cmd_qa(args):
     report = run_chapter_qa(args.script, args.html, args.cast, args.cues)
     print(json.dumps(report, ensure_ascii=False, indent=2))
@@ -1124,7 +1475,7 @@ def cmd_qa(args):
 
 
 def main():
-    p = argparse.ArgumentParser(prog="ytb_book_cli.py", description="ytb-book v4 studio pipeline CLI")
+    p = argparse.ArgumentParser(prog="ytb_book_cli.py", description="ytb-book v4.5 studio pipeline CLI")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     pi = sub.add_parser("init", help="Scaffold a new self-contained book project (engine copies + empty cast.json + project_kit.js)")
@@ -1132,7 +1483,7 @@ def main():
     pi.add_argument("--root", default=".", help="Parent directory (default: current directory)")
     pi.add_argument("--title", default=None, help="Book title as displayed (e.g. 'Bố Già (The Godfather)')")
     pi.add_argument("--mode", choices=["story", "analysis", "STORY", "ANALYSIS"], default="story")
-    pi.add_argument("--style", choices=["chiaroscuro", "ligne_claire"], default="chiaroscuro")
+    pi.add_argument("--style", choices=["storybook_gouache", "chiaroscuro", "ligne_claire"], default="storybook_gouache")
     pi.add_argument("--force", action="store_true", help="Re-copy engine files into an existing project (keeps cast.json & project_kit.js)")
     pi.set_defaults(func=cmd_init)
 
@@ -1165,6 +1516,20 @@ def main():
     pa.add_argument("--threads", type=int, default=4, help="Max FFmpeg encoding threads when --xfade > 0")
     pa.add_argument("--out", required=True, help="Output full-length MP4 path")
     pa.set_defaults(func=cmd_assemble)
+
+    ps = sub.add_parser("slice-sheet", help="Slice a 4x2/4x3 character sprite sheet into transparent, foot-aligned PNG poses + manifest.json")
+    ps.add_argument("--image", required=True, help="Path to generated sprite sheet PNG/JPG")
+    ps.add_argument("--role", required=True, help="Role identifier for manifest.json (e.g. hero, nastenka)")
+    ps.add_argument("--cols", type=int, default=4, help="Number of grid columns (default: 4)")
+    ps.add_argument("--rows", type=int, default=3, help="Number of grid rows (default: 3)")
+    ps.add_argument("--names", default=None, help="Comma-separated pose names (defaults to 12-pose SPRITE_POSE_CATALOG)")
+    ps.add_argument("--tolerance", type=float, default=38.0, help="RGB distance tolerance for border flood-fill background removal (default: 38)")
+    ps.add_argument("--height", type=int, default=720, help="Normalized output canvas height in px (default: 720)")
+    ps.add_argument("--anchor-y", type=float, default=0.98, help="Bottom-center boot anchor ratio (default: 0.98)")
+    ps.add_argument("--mode", choices=["grid", "auto"], default="grid", help="grid = uniform cols x rows split; auto = connected-component blob detection (no grid-line clipping)")
+    ps.add_argument("--cell-inset", type=float, default=0.015, help="Fraction to trim inside each grid cell edge in grid mode (default: 0.015)")
+    ps.add_argument("--out-dir", required=True, help="Output directory for <pose>.png files and manifest.json")
+    ps.set_defaults(func=cmd_slice_sheet)
 
     args = p.parse_args()
     args.func(args)

@@ -1,11 +1,16 @@
 /**
- * ytb-book v4 — Cinematic Camera & Live Foreground Atmosphere Kit (`scene_kit.js`)
+ * ytb-book v4.5 — Cinematic Camera, Storybook 2.5D Overlays & Atmosphere Kit (`scene_kit.js`)
  *
- * Eliminates static wide-shot staging by providing:
- *  - Smooth camera dolly / push-in / pan (`applyCamera`)
- *  - 3-shot framing helpers (`SHOT_PRESETS`: wide, medium, closeup)
- *  - Live foreground atmosphere layers (`drawAtmosphereFX`: embers, smoke, rain, dust, snow)
- *  - Subtle filmic vignette & ambient color wash (`drawCinematicGrade`)
+ * Works seamlessly for BOTH 16:9 (YouTube Long-Form) and 9:16 (Shorts / TikTok):
+ *  - Smooth camera dolly / push-in / pan (`applyCamera`, `blendCamera`, `SHOT_PRESETS`)
+ *  - Live foreground atmosphere (`drawAtmosphereFX`: embers, smoke, rain, dust, snow)
+ *  - Storybook 2.5D visuals inspired by hand-inked gouache animation:
+ *      * `drawPaperGrainOverlay` (unifies sprites + backgrounds with subtle paper texture)
+ *      * `drawSunburstRays` (golden celebration / book-reveal rays)
+ *      * `drawThoughtBubble` (thick-ink cloud bubble with optional crack overlay)
+ *      * `drawFloatingIcon` (heart, broken heart, exclamation, question, star)
+ *      * `drawWaterReflections` (shimmering lantern/city light streaks on rivers/canals)
+ *  - Filmic vignette & color glaze (`drawCinematicGrade`)
  */
 import { clamp, lerp, TAU } from "/core/runtime/motion.js";
 
@@ -15,10 +20,6 @@ export const SHOT_PRESETS = {
   closeup: { zoom: 1.52, panX: 0, panY: 96 },
 };
 
-/**
- * Apply smooth camera zoom & pan around canvas center.
- * Pair with `ctx.save()` before and `ctx.restore()` after drawing world + actors.
- */
 export function applyCamera(ctx, width, height, {
   zoom = 1.0,
   panX = 0,
@@ -31,9 +32,6 @@ export function applyCamera(ctx, width, height, {
   ctx.translate(-width / 2, -height / 2);
 }
 
-/**
- * Interpolate smoothly between two camera shots (e.g. wide -> medium push-in).
- */
 export function blendCamera(shotA, shotB, progress) {
   const a = typeof shotA === "string" ? (SHOT_PRESETS[shotA] || SHOT_PRESETS.wide) : shotA;
   const b = typeof shotB === "string" ? (SHOT_PRESETS[shotB] || SHOT_PRESETS.wide) : shotB;
@@ -52,7 +50,7 @@ function hash01(n) {
 }
 
 /**
- * Draw deterministic live foreground atmospheric particles (zero frame flicker!).
+ * Deterministic live foreground atmospheric particles.
  * Supported `type`: "embers" | "smoke" | "rain" | "dust" | "snow"
  */
 export function drawAtmosphereFX(ctx, width, height, t, {
@@ -97,7 +95,7 @@ export function drawAtmosphereFX(ctx, width, height, t, {
   } else if (type === "rain") {
     const count = Math.round(95 * k);
     ctx.strokeStyle = `rgba(210, 226, 248, ${(0.28 * k).toFixed(2)})`;
-    ctx.lineWidth = 1.25;
+    ctx.lineWidth = 1.4;
     ctx.beginPath();
     for (let i = 0; i < count; i++) {
       const seed = i + 201;
@@ -129,12 +127,223 @@ export function drawAtmosphereFX(ctx, width, height, t, {
 }
 
 /**
+ * Shimmering horizontal lantern/city reflections over canal/river water.
+ */
+export function drawWaterReflections(ctx, x, y, width, height, t, {
+  columns = 8,
+  color = "rgba(255, 214, 128, 0.32)",
+} = {}) {
+  ctx.save();
+  ctx.fillStyle = color;
+  for (let c = 0; c < columns; c++) {
+    const cx = x + (width / (columns + 1)) * (c + 1);
+    const rows = 7;
+    for (let r = 0; r < rows; r++) {
+      const ry = y + (height / rows) * r + Math.sin(t * 2.2 + c + r) * 2.5;
+      const rw = (36 - r * 3) * (0.75 + 0.25 * Math.sin(t * 3.1 + c * 2.1 + r));
+      ctx.fillRect(cx - rw / 2 + Math.sin(t * 1.8 + r) * 4, ry, rw, 3.2);
+    }
+  }
+  ctx.restore();
+}
+
+/**
+ * Golden storybook sunburst rays (great behind book covers or emotional epiphany beats).
+ */
+export function drawSunburstRays(ctx, cx, cy, t, {
+  rays = 14,
+  radius = 900,
+  color = "rgba(246, 208, 124, 0.14)",
+  speed = 0.08,
+} = {}) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(t * speed);
+  ctx.fillStyle = color;
+  const step = TAU / rays;
+  for (let i = 0; i < rays; i++) {
+    const a0 = i * step;
+    const a1 = a0 + step * 0.42;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, radius, a0, a1);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+/**
+ * Thick-ink storybook thought bubble with optional shattering crack overlay.
+ */
+export function drawThoughtBubble(ctx, cx, cy, rx, ry, drawContentFn, {
+  alpha = 1.0,
+  tailDir = 1, // 1 = tail down-right, -1 = tail down-left
+  cracked = false,
+} = {}) {
+  if (alpha <= 0.01) return;
+  ctx.save();
+  ctx.globalAlpha = clamp(alpha, 0, 1);
+
+  // Trailing thought dots
+  ctx.fillStyle = "#F5ECD8";
+  ctx.strokeStyle = "#1E1612";
+  ctx.lineWidth = 3.2;
+  const td = tailDir;
+  for (const [ox, oy, rad] of [[td * rx * 0.45, ry * 1.12, 13], [td * rx * 0.62, ry * 1.38, 8]]) {
+    ctx.beginPath(); ctx.arc(cx + ox, cy + oy, rad, 0, TAU); ctx.fill(); ctx.stroke();
+  }
+
+  // Main cloud body
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, rx, ry, 0, 0, TAU);
+  ctx.fill();
+  ctx.save();
+  ctx.clip();
+  if (typeof drawContentFn === "function") {
+    drawContentFn(ctx, cx, cy, rx, ry);
+  }
+  if (cracked) {
+    ctx.strokeStyle = "#D8CBB4";
+    ctx.lineWidth = 4.2;
+    ctx.beginPath();
+    ctx.moveTo(cx - rx * 0.1, cy - ry * 0.7);
+    ctx.lineTo(cx + rx * 0.06, cy - ry * 0.1);
+    ctx.lineTo(cx - rx * 0.18, cy + ry * 0.35);
+    ctx.lineTo(cx + rx * 0.05, cy + ry * 0.78);
+    ctx.moveTo(cx + rx * 0.06, cy - ry * 0.1);
+    ctx.lineTo(cx + rx * 0.45, cy + ry * 0.25);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  ctx.strokeStyle = "#1E1612";
+  ctx.lineWidth = 3.8;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, rx, ry, 0, 0, TAU);
+  ctx.stroke();
+  ctx.restore();
+}
+
+/**
+ * Thick-ink floating symbolic storybook icons ("heart" | "heart_broken" | "exclamation" | "question" | "star").
+ */
+export function drawFloatingIcon(ctx, x, y, t, {
+  type = "heart",
+  size = 38,
+  alpha = 1.0,
+} = {}) {
+  if (alpha <= 0.01) return;
+  const bob = Math.sin(t * 3.2) * 5;
+  ctx.save();
+  ctx.globalAlpha = clamp(alpha, 0, 1);
+  ctx.translate(x, y + bob);
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+  ctx.strokeStyle = "#1B1410";
+  ctx.lineWidth = 3.6;
+
+  if (type === "heart" || type === "heart_broken") {
+    const s = size;
+    ctx.fillStyle = type === "heart_broken" ? "#5A4A48" : "#B8342A";
+    ctx.beginPath();
+    ctx.moveTo(0, s * 0.75);
+    ctx.bezierCurveTo(-s * 1.15, s * 0.05, -s * 0.95, -s * 0.85, 0, -s * 0.28);
+    ctx.bezierCurveTo(s * 0.95, -s * 0.85, s * 1.15, s * 0.05, 0, s * 0.75);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    if (type === "heart_broken") {
+      ctx.strokeStyle = "#F5ECD8";
+      ctx.lineWidth = 3.0;
+      ctx.beginPath();
+      ctx.moveTo(0, -s * 0.28); ctx.lineTo(-s * 0.14, s * 0.08);
+      ctx.lineTo(s * 0.12, s * 0.34); ctx.lineTo(-s * 0.04, s * 0.68);
+      ctx.stroke();
+    }
+  } else if (type === "exclamation" || type === "question") {
+    ctx.fillStyle = "#F2C15A";
+    ctx.font = `900 ${Math.round(size * 1.45)}px Georgia, serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    const ch = type === "exclamation" ? "!" : "?";
+    ctx.strokeText(ch, 0, 0);
+    ctx.fillText(ch, 0, 0);
+  } else if (type === "star") {
+    ctx.fillStyle = "#F7D47A";
+    ctx.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const r = i % 2 === 0 ? size : size * 0.34;
+      const a = (i * Math.PI) / 4 - Math.PI / 2;
+      if (i === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+      else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+let _grainCanvas = null;
+const _grainPatternCache = new WeakMap();
+/**
+ * Fast cached paper/gouache grain overlay — visually glues sprites & backgrounds together
+ * without heavy full-frame "overlay" compositing cost (caches CanvasPattern per ctx).
+ * Pass `blend: "overlay"` only if you explicitly want heavier contrast grain, or `paperGrain: 0` to skip.
+ */
+export function drawPaperGrainOverlay(ctx, width, height, { alpha = 0.08, blend = "source-over" } = {}) {
+  if (alpha <= 0.005) return;
+  if (!_grainCanvas && typeof document !== "undefined") {
+    _grainCanvas = document.createElement("canvas");
+    _grainCanvas.width = 256;
+    _grainCanvas.height = 256;
+    const gctx = _grainCanvas.getContext("2d");
+    const img = gctx.createImageData(256, 256);
+    const d = img.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const n = hash01(i * 0.37);
+      // Warm parchment highlights & dark sepia fibers with transparent midtones for fast source-over
+      if (n > 0.68) {
+        d[i] = 242; d[i + 1] = 232; d[i + 2] = 210;
+        d[i + 3] = Math.floor(((n - 0.68) / 0.32) * 180);
+      } else if (n < 0.30) {
+        d[i] = 28; d[i + 1] = 22; d[i + 2] = 18;
+        d[i + 3] = Math.floor(((0.30 - n) / 0.30) * 165);
+      } else {
+        d[i] = 0; d[i + 1] = 0; d[i + 2] = 0; d[i + 3] = 0;
+      }
+    }
+    gctx.putImageData(img, 0, 0);
+  }
+  if (!_grainCanvas) return;
+  let pat = _grainPatternCache.get(ctx);
+  if (!pat) {
+    pat = ctx.createPattern(_grainCanvas, "repeat");
+    if (pat) _grainPatternCache.set(ctx, pat);
+  }
+  if (!pat) return;
+  ctx.save();
+  ctx.globalAlpha = clamp(alpha, 0, 0.25);
+  if (blend && blend !== "source-over") {
+    ctx.globalCompositeOperation = blend;
+  }
+  ctx.fillStyle = pat;
+  ctx.fillRect(0, 0, width, height);
+  ctx.restore();
+}
+
+/**
  * Final subtle cinematic vignette & color mood glaze over the composed frame.
  */
 export function drawCinematicGrade(ctx, width, height, {
   vignette = 0.34,
   tint = null,
+  paperGrain = 0.08,
 } = {}) {
+  if (paperGrain > 0.005) {
+    drawPaperGrainOverlay(ctx, width, height, { alpha: paperGrain });
+  }
   ctx.save();
   if (tint) {
     ctx.fillStyle = tint;
