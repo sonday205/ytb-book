@@ -1,30 +1,86 @@
 {
+  "chapter": "ch01",
+  "book_title": "Những Người Khốn Khổ",
+  "book_author": "Victor Hugo",
+  "channel_name": "HIỆN DIỆN",
+  "palette": "slate_rain",
+  "texture_style": "horizontal",
   "voice": "Xuân Vĩnh",
-  "lead_silence": 0.50,
+  "lead_silence": 0.35,
   "pronunciation_map": {
     "Jean Valjean": "Giăng Van-giăng",
-    "Marius": "Ma-ri-uýt",
-    "Gavroche": "Ga-vờ-rốt",
+    "Victor Hugo": "Vích-to Huy-gô",
     "Paris": "Pa-ri"
   },
   "segments": [
     {
-      "key": "s1",
-      "text": "Đêm mùng năm tháng sáu năm một nghìn tám trăm ba mươi hai… cả con phố cổ Paris bừng sáng trong ánh đuốc trước chiến lũy đá cao ngất.",
-      "gap_after": 0.45,
-      "stage_cue": { "shot": "wide", "lighting": "night_torch", "atmosphere": "embers" }
+      "key": "s01",
+      "text": "Chỉ vì ăn cắp một ổ bánh mì để nuôi bảy đứa cháu đang đói, một người đàn ông đã phải trả giá bằng mười chín năm tù khổ sai.",
+      "gap_after": 0.35,
+      "eyebrow": "NƯỚC PHÁP THẾ KỶ 19",
+      "headline": ["Ăn cắp một ổ bánh mì", "nhưng phải ngồi tù 19 năm?"],
+      "highlight_phrases": ["ổ bánh mì", "19 năm"],
+      "stage_cue": {
+        "plate": "loc01_paris_street_night",
+        "lighting": "slate_rain",
+        "shot": "wide",
+        "actor_pose": "hold_prop",
+        "overlay": "prison_bars",
+        "atmosphere": "rain",
+        "transition": "fade_black",
+        "sfx": "bars"
+      }
     },
     {
-      "key": "s2",
-      "text": "Giữa những chàng sinh viên trẻ tuổi siết chặt tay súng, cậu bé lang thang Gavroche vẫn cười vang đầy kiêu hãnh.",
+      "key": "s02",
+      "text": "Nghe thật vô lý, đúng không? Nhưng đó lại là khởi đầu của một trong những kiệt tác vĩ đại nhất lịch sử văn học nhân loại.",
       "gap_after": 0.45,
-      "stage_cue": { "shot": "medium", "poses": { "marius": "hold_rifle_ready", "gavroche": "cheer_raise" }, "moods": { "gavroche": "joy" } }
+      "eyebrow": "VICTOR HUGO",
+      "headline": ["Khởi đầu của một", "kiệt tác vĩ đại"],
+      "highlight_phrases": ["kiệt tác vĩ đại"],
+      "stage_cue": {
+        "plate": "loc02_wooden_parlor",
+        "lighting": "sepia_salon",
+        "shot": "medium",
+        "overlay": "book_cover_candles",
+        "atmosphere": "sparkles",
+        "transition": "crossfade",
+        "sfx": "chime"
+      }
     },
     {
-      "key": "s3",
-      "text": "Khi bình minh xám lạnh ló rạng phía chân trời, hàng quân chính phủ bắt đầu tiến sát — còn bên này chiến lũy, Jean Valjean và Marius đứng kề vai lần cuối.",
+      "key": "s03",
+      "text": "Người đàn ông ấy tên là Jean Valjean. Vì quá túng quẫn trong mùa đông lạnh giá, anh đã đập vỡ cửa kính một tiệm bánh.",
+      "gap_after": 0.35,
+      "headline": ["Người đàn ông ấy", "tên là Jean Valjean"],
+      "highlight_phrases": ["Jean Valjean"],
+      "stage_cue": {
+        "plate": "loc01_paris_street_night",
+        "lighting": "slate_rain",
+        "shot": "medium",
+        "actor_pose": "idle",
+        "name_badge": "Jean Valjean",
+        "atmosphere": "rain",
+        "transition": "crossfade",
+        "sfx": "shatter"
+      }
+    },
+    {
+      "key": "s04",
+      "text": "Ban đầu mức án chỉ là năm năm tù, nhưng những lần vượt ngục thất bại đã kéo dài bản án thành mười chín năm đằng đẵng.",
       "gap_after": 0.50,
-      "stage_cue": { "shot": "closeup", "lighting": "cold_dawn", "poses": { "soldier_guard": "hold_rifle_aim" }, "walkAmp": { "soldier_guard": 0.7 } }
+      "headline": ["Từ 5 năm tù kéo dài", "thành 19 năm đằng đẵng"],
+      "highlight_phrases": ["5 năm", "19 năm"],
+      "stage_cue": {
+        "plate": "loc01_paris_street_night",
+        "lighting": "slate_rain",
+        "shot": "closeup",
+        "actor_pose": "sad_slump",
+        "overlay": "calendar_19_nam",
+        "atmosphere": "rain",
+        "transition": "crossfade",
+        "sfx": "paper"
+      }
     }
   ]
 }

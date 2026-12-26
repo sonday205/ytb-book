@@ -1,0 +1,19 @@
+{
+  "model": "",
+  "tracks": [
+    {
+      "out": "assets/music/act01_melancholy_waltz.wav",
+      "prompt": "intimate chamber piano arpeggios and warm solo cello melody, bittersweet 19th century French literary atmosphere, gentle flowing tempo, warm acoustic hall, no drums, no vocals",
+      "gen_seconds": 28,
+      "target_seconds": 120,
+      "guidance_scale": 3.2
+    },
+    {
+      "out": "assets/music/act02_tension_strings.wav",
+      "prompt": "tense minimal string quartet with low pizzicato double bass and somber minor piano chords, dramatic psychological suspense, cinematic literary score, no percussion, no vocals",
+      "gen_seconds": 28,
+      "target_seconds": 120,
+      "guidance_scale": 3.2
+    }
+  ]
+}

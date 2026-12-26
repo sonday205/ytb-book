@@ -1,57 +1,76 @@
-# `ytb-book` (v4.6) — Multi-Genre Vietnamese Animated Book Storytelling & Analysis Studio Skill (Local + Colab A100)
+# ytb-book (v7.0)
 
-Skill chuẩn hóa quy trình sản xuất phim hoạt hình kể chuyện & phân tích sách tiếng Việt **1080p @ 30fps** (từ hook 30s / Shorts 9:16 đến phim dài linh hoạt **15–45 phút 16:9**) cho **mọi thể loại sách**.
+Zero-API-cost Vietnamese animated book storytelling and analysis video studio skill for **YouTube (16:9)** and **Shorts/TikTok (9:16)**, running 100% on open-source weights via **Google Colab GPU (T4 / L4 / A100)** and/or **local NVIDIA GPU laptops (RTX 4050 6GB+)**.
 
-## Nguyên tắc v4.5: mỗi cuốn sách là một dự án độc lập
-- Skill **không đi kèm dàn nhân vật, mascot hay helper riêng của bất kỳ cuốn sách nào**. Skill chỉ chứa engine chung (`actor_engine.js`, `sprite_actor.js`, `scene_kit.js`, `literary_cast.js`), 16 archetype chung, schema/mẫu và CLI.
-- Tạo dự án mới bằng `ytb_book_cli.py init --slug <ten_sach>`. Lệnh này tạo thư mục dự án chứa:
-  - bản sao engine (đóng băng theo dự án, gồm cả `sprite_actor.js`, update skill không làm hỏng dự án cũ),
-  - `assets/sprites/` sẵn sàng cho ảnh pose đã cắt,
-  - `cast.json` **rỗng** để thiết kế dàn nhân vật mới cho riêng cuốn sách (`renderMode`: `sprite` / `canvas` / `hybrid`),
-  - `project_kit.js` (stub) cho mascot/host, bìa sách 3D, sơ đồ, world helper riêng của dự án.
+## Highlights (v7.0)
 
-## Có gì mới ở v4.6 (Tăng tốc Google Colab A100/L4 qua `colab` CLI)
-- **Lệnh `ytb_book_cli.py colab` + `scripts/colab_a100_worker.py`:** Tự động đóng gói dữ liệu, cấp máy **Colab A100** (có fallback `L4` nếu A100 tạm 503), chạy gộp **4 công đoạn nặng VRAM trong 1 lần bật máy**, tải kết quả về dự án và **tự động `colab stop`** ngay khi xong để tiết kiệm Compute Units:
-  1. `tts`: Batch **VieNeu-TTS v3 Turbo** trên PyTorch CUDA (nạp model đúng 1 lần cho cả 40–60 chương, nhanh hơn CPU ONNX 10×–25×).
-  2. `images`: Sinh hàng loạt **12–18 nền + Sprite Sheet 12 pose** bằng FLUX.1 / SDXL (`bfloat16`) theo `assets/a100_images.json`.
-  3. `music`: Sinh **4–5 bản nhạc nền theo Hồi** 48kHz stereo WAV bằng MusicGen-Stereo-Large theo `assets/a100_music.json`.
-  4. `i2v`: Sinh **clip AI video động** (LTX-Video) cho hook 30s hoặc cao trào theo `assets/a100_i2v.json`.
-- **Tài liệu mới:** `references/colab-a100-pipeline.md` + 3 file mẫu `templates/a100_{images,music,i2v}.example.json`. (Giữ `slice-sheet`, `mix`, `qa`, `assemble` tại local vì A100 không có NVENC.)
+- **100% Hand-Inked 2D Storybook Engine (Zero AI Visual Artifacts):**
+  - `scripts/ink_engine.js`: Organic hand-inked outlines (`#1A1512`, `3.6–4.6px`), matte gouache fills, directional ink cross-hatching, clean scalloped clouds, swaying lanterns, animated trees/palms, grazing animals, trekking camel caravans, soaring birds, campfires, sailing ships, and hand-inked props.
+  - `scripts/puppet_actor.js`: Classic `1:4` paper-doll storybook puppets with **2-segment articulated arms/legs**, **11 animated poses** (`idle`, `speak_gesture`, `hold_head`, `sad_slump`, `shocked`, `hold_prop`, `arms_raised`, `point_up`, `hand_heart`, `walk`, `kneel`), **10 live facial expressions** (`neutral`, `happy`, `sad`, `weeping`, `shocked`, `angry`, `thoughtful`, `dizzy`, `wonder`, `peaceful`), automatic eye-blinking, and speech-synced mouths.
+  - `scripts/scene_kit.js`: Smooth crossfade/fade transitions, camera presets (`wide`, `medium`, `closeup`), 3 unifying surface overlays (`horizontal` woodgrain, `diagonal_hatch`, `torn_frame`), rich symbolic overlays (`drawBookReveal`, `drawThoughtBubble`, `drawBalanceScale`, `drawCalendarCard`, `drawLetterCard`, `drawPsychedelicRings`, `drawPrisonBars`, `drawRejectStamp`, `drawShatterCracks`, `drawFloatingIcon`), and clean box-free bottom karaoke subtitles.
+- **Clean Full-Bleed Frame Layout:** No top kinetic headlines, no top-right book cards, and no third-party watermarks by default — only clean progressive single-line bottom karaoke subtitles (spoken warm white `#FAF7F0`, active lantern gold `#F4C861`, punctuation-aware 3–6 word chunks).
+- **Adaptive GPU/RAM Telemetry & Hybrid Parallel Execution (`scripts/gpu_worker.py`):**
+  - Live pre-flight probe (`--probe`) reads **Free VRAM** and **Available System RAM** to auto-select `high_gpu` / `mid_gpu` / `low_gpu (model vs sequential offload)` / `cpu_safe` — preventing RAM freezes while never slowing down when memory has headroom.
+  - Supports **Colab ↔ Local GPU parallel sharding & failover** via `--chapters`, `--item-range`, and `--resume`.
+  - Runs **VieNeu-TTS v3 Turbo** (`pronunciation_map` + exact 30fps frame-aligned WAV + per-word timings) and **MusicGen Stereo** (+ clean DSP chamber fallback).
+- **Unified Post-Production, Mastering, Fast NVENC Render & QA (`scripts/post_pipeline.py`):**
+  - `mix`: Sidechain ducked warm BGM (`-7.5 dB` bed / `-4.5 dB` duck), procedural beat-aligned SFX (`pop`, `whoosh`, `slam`, `bars`, `shatter`, `chime`, `paper`), 2-pass broadcast `loudnorm` (`-14.5 LUFS` / `-1.5 dBTP`).
+  - `render`: Local UTF-8 HTTP server + Playwright or zero-dependency native headless Chrome CDP piping `MJPEG Q94` directly to `h264_nvenc` / `libx264` + lossless `--concat`.
+  - `qa --strict`: Blocking pre-render checks for manifests, pronunciation maps, exact 30fps alignment, and LUFS/True Peak compliance.
 
-## Có gì mới ở v4.5 (Hybrid Sprite 2.5D)
-- **`scripts/sprite_actor.js`:** Nhân vật Hybrid Sprite 2.5D (8–12 pose) với crossfade đàn hồi `0.22s`, nhịp thở/nảy theo giọng đọc, bước đi 2 khung `walk_a`/`walk_b`, **silhouette-locked `ambientTint` + directional `rimColor`**, và tự động fallback sang `actor_engine.js`.
-- **`ytb_book_cli.py slice-sheet`:** Hỗ trợ cả `--mode grid` và `--mode auto` (connected-component tránh cắt tay/đạo cụ lấn ô), flood-fill tách nền giữ nguyên nét mực & vùng trắng bên trong, chuẩn hóa chiều cao, căn trục gót chân (`anchorY = 0.98`), xuất `manifest.json` và `preview_contact_sheet.png`.
-- **`scripts/scene_kit.js`:** Thêm hiệu ứng storybook (`drawWaterReflections`, `drawSunburstRays`, `drawThoughtBubble`, `drawFloatingIcon`) và `drawPaperGrainOverlay` nhanh (cache `CanvasPattern`, `source-over`).
-- **Tài liệu mới:** `references/storybook-sprite-pipeline.md` (prompt khóa nét mực 12 tư thế + nền đồng bộ) và định tuyến nền theo mode (`STORY` → AI 2D + parallax 2.5D; `ANALYSIS` → Canvas 5 lớp) trong `director-rules.md`.
+## Installation
 
-## Cấu trúc thư mục
+Clone directly into your Antigravity / Gemini skills directory:
+
+```bash
+git clone https://github.com/sonday205/ytb-book.git ~/.gemini/config/skills/ytb-book
+```
+
+## Directory Structure
+
 ```text
 ytb-book/
 ├── SKILL.md
 ├── README.md
 ├── references/
-│   ├── colab-a100-pipeline.md        # [MỚI v4.6] Định tuyến A100 vs L4 vs Local & workflow 4 tác vụ GPU
-│   ├── storybook-sprite-pipeline.md  # Quy trình Hybrid Sprite 12 pose, prompt khóa nét mực & slice-sheet
-│   ├── script-craft.md               # Kịch bản 2 chế độ, Phiếu Duyệt 60s, pronunciation_map & stage_cue, blacklist văn AI
-│   ├── director-rules.md             # Định tuyến nền theo mode, 3 cỡ cảnh, pose, ánh sáng, nhạc theo Hồi, chống OOM, QA
-│   └── character-system.md           # actor_engine.js, cast.json, 16 archetype, 17 pose, 7 lighting, project_kit.js
-├── templates/
-│   ├── cast.schema.json              # Hỗ trợ storybook_gouache, renderMode & spriteManifest
-│   ├── cast.example.json             # Mẫu định dạng (placeholder chung, không phải nhân vật có sẵn)
-│   ├── script.example.json
-│   ├── cues.example.json
-│   ├── a100_images.example.json      # [MỚI v4.6] Mẫu batch 12–18 nền + sprite sheet FLUX/SDXL
-│   ├── a100_music.example.json       # [MỚI v4.6] Mẫu sinh nhạc theo Hồi MusicGen
-│   └── a100_i2v.example.json         # [MỚI v4.6] Mẫu sinh clip động I2V LTX-Video
-└── scripts/
-    ├── colab_a100_worker.py          # [MỚI v4.6] Worker chạy từ xa trên Colab A100 (tts/images/music/i2v)
-    ├── sprite_actor.js               # Hybrid Sprite 2.5D (crossfade 0.22s, tint/rim, walk physics)
-    ├── actor_engine.js
-    ├── literary_cast.js              # Wrapper re-export actor_engine.js
-    ├── scene_kit.js
-    └── ytb_book_cli.py               # init · colab · slice-sheet · tts · mix · qa · assemble
+│   ├── visual-dna-guide.md
+│   ├── script-and-pacing.md
+│   └── gpu-pipeline.md
+├── scripts/
+│   ├── ink_engine.js
+│   ├── puppet_actor.js
+│   ├── scene_kit.js
+│   ├── sprite_actor.js
+│   ├── gpu_worker.py
+│   └── post_pipeline.py
+└── templates/
+    ├── script.example.json
+    ├── visual_manifest.example.json
+    └── music_manifest.example.json
 ```
 
-## Lưu ý tương thích
-- Các dự án cũ (v3/v4) dùng bản sao engine riêng nên vẫn chạy bình thường.
-- Cần cài `pillow` (có sẵn trong `.venv`) để dùng `slice-sheet`.
+## Quick Start
+
+```bash
+# 1. Inspect live GPU VRAM & System RAM
+python3 scripts/gpu_worker.py --probe
+
+# 2. Generate Vietnamese narration (VieNeu-TTS v3 Turbo) + Act music (MusicGen)
+python3 scripts/gpu_worker.py --target auto --project ./my_book --tasks tts,music --resume
+
+# 3. Mix voice + warm BGM ducking + beat SFX (-14.5 LUFS)
+python3 scripts/post_pipeline.py mix \
+  --voice ./my_book/chapters/ch01/audio/voice_vi.wav \
+  --bgm ./my_book/assets/music/act01.wav \
+  --timeline ./my_book/chapters/ch01/audio/voice_timeline.json \
+  --out ./my_book/chapters/ch01/audio/mix_master.wav
+
+# 4. Run strict QA & render 1080p 30fps locally (NVENC / x264)
+python3 scripts/post_pipeline.py qa --project ./my_book --strict
+python3 scripts/post_pipeline.py render \
+  --html ./my_book/chapters/ch01/scene.html \
+  --root ./my_book \
+  --audio ./my_book/chapters/ch01/audio/mix_master.wav \
+  --timeline ./my_book/chapters/ch01/audio/voice_timeline.json \
+  --width 1920 --height 1080 --out ./my_book/chapters/ch01/ch01.mp4
+```

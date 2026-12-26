@@ -1,0 +1,50 @@
+{
+  "model": "",
+  "seed": 1862,
+  "plate_anchor": "2D vintage hand-inked storybook illustration, thick dark charcoal ink outlines (4px weight), matte gouache fills with fine parallel ink cross-hatching shadows and brushed horizontal woodgrain paper texture, flat editorial 2D animation background (NOT 3D, NOT photorealistic, NOT anime). Color palette: muted charcoal slate (#252321, #3F3B35, #545653), stone ochre (#7C715C), warm glowing yellow windows (#E4BD67). Clean uncluttered horizontal lower-third cobblestone floor for 2D paper-doll characters to stand on. Empty stage, zero people, zero characters, zero text, zero watermarks.",
+  "sprite_anchor": "2D vintage hand-inked storybook paper-doll character illustration, thick dark charcoal ink outlines (4.5px outer contour), matte gouache fill with subtle ink hatching on cheeks and coat folds, stylized editorial proportions (1:4 head-to-body ratio), small expressive dot eyes, bold eyebrows, stubby rounded hands, front-facing full body head-to-boots (NOT 3D, NOT photorealistic, NOT anime). Isolated on pure solid flat white background (#FFFFFF), zero floor shadow, zero props on ground, zero text, zero border lines.",
+  "negative_prompt": "photorealistic, 3d render, anime, glossy, thin lines, watermark, text, blurry, multiple people",
+  "plates": [
+    {
+      "out": "assets/plates/loc01_paris_street_night.png",
+      "prompt": "Scene: overcast 19th-century Paris cobblestone street at dusk with tall mansard buildings flanking left and right, glowing yellow rectangular windows, two vintage wrought-iron streetlamps, empty cobblestone stage in lower third.",
+      "width": 1024,
+      "height": 576,
+      "target_size": [1920, 1080]
+    },
+    {
+      "out": "assets/plates/loc02_wooden_parlor.png",
+      "prompt": "Scene: modest 19th-century dark wooden parlor interior with wainscoting walls, warm amber arched window showing distant rooftops, empty wooden plank floor in lower third.",
+      "width": 1024,
+      "height": 576,
+      "target_size": [1920, 1080]
+    }
+  ],
+  "sprites": [
+    {
+      "out": "assets/sprites/hero/idle.png",
+      "prompt": "Character: rugged 19th-century French ex-convict man with thick grey-brown beard, worn charcoal wool overcoat, muted crimson scarf, tall worn black top hat, weary kind dot eyes. Pose: standing straight facing forward, arms gently at sides.",
+      "width": 768,
+      "height": 1024,
+      "seed": 2001
+    },
+    {
+      "out": "assets/sprites/hero/hold_prop.png",
+      "reference_image": "assets/sprites/hero/idle.png",
+      "strength": 0.56,
+      "prompt": "Character: same rugged 19th-century French man with thick grey-brown beard, worn charcoal wool overcoat, muted crimson scarf, tall black top hat. Pose: cradling a rustic loaf of bread close to his chest with both hands, anxious desperate expression.",
+      "width": 768,
+      "height": 1024,
+      "seed": 2002
+    },
+    {
+      "out": "assets/sprites/hero/sad_slump.png",
+      "reference_image": "assets/sprites/hero/idle.png",
+      "strength": 0.56,
+      "prompt": "Character: same rugged 19th-century French man with thick grey-brown beard, worn charcoal wool overcoat, muted crimson scarf, tall black top hat. Pose: shoulders slumped heavily, head bowed slightly in sorrow, drooping eyebrows.",
+      "width": 768,
+      "height": 1024,
+      "seed": 2003
+    }
+  ]
+}
